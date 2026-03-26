@@ -34,10 +34,10 @@ int main(int argc, char *argv[]) {
                 cout<<"RIGHT_PAREN ) null"<<endl;
             }
         }
-        if (!file_contents.empty()) {
-            std::cerr << "Scanner not implemented" << std::endl;
-            return 1;
-        }
+        // if (!file_contents.empty()) {
+        //     std::cerr << "Scanner not implemented" << std::endl;
+        //     return 1;
+        // }
         std::cout << "EOF  null" << std::endl; // Placeholder, replace this line when implementing the scanner
         
     } else {
