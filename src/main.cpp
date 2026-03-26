@@ -72,15 +72,19 @@ int main(int argc, char *argv[]) {
                 cout<<"SEMICOLON ; null"<<endl;
             }
             else if(c=='=' && i+1<len  && file_contents[i+1]=='='){
+                i++;
                 cout<<"EQUAL_EQUAL == null"<<endl;
             }
             else if(c=='>' && i+1<len  && file_contents[i+1]=='='){
+                i++;
                 cout<<"GREATER_EQUAL >= null"<<endl;
             }
             else if(c=='<' && i+1<len  && file_contents[i+1]=='='){
+                i++;
                 cout<<"LESS_EQUAL <= null"<<endl;
             }
             else if(c=='!' && i+1<len  && file_contents[i+1]=='='){
+                i++;
                 cout<<"BANG_EQUAL != null"<<endl;
             }
             else if(c=='='){
