@@ -39,7 +39,29 @@ int main(int argc, char *argv[]) {
             else if(c=='{'){
                 cout<<"LEFT_BRACE { null"<<endl;
             }
+            else if(c=='*'){
+                cout<<"STAR * null"<<endl;
+            }
+            else if(c=='.'){
+                cout<<"DOT . null"<<endl;
+            }
+            else if(c==','){
+                cout<<"COMMA , null"<<endl;
+            }
+            else if(c=='+'){
+                cout<<"PLUS + null"<<endl;
+            }
+            else if(c=='/'){
+                cout<<"SLASH / null"<<endl;
+            }
+            else if(c=='-'){
+                cout<<"MINUS - null"<<endl;
+            }
+            else if(c==';'){
+                cout<<"SEMICOLON ; null"<<endl;
+            }
         }
+
 
         // if (!file_contents.empty()) {
         //     std::cerr << "Scanner not implemented" << std::endl;
