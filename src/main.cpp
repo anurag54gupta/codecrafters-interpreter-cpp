@@ -63,6 +63,15 @@ int main(int argc, char *argv[]) {
                 cout<<"PLUS + null"<<endl;
             }
             else if(c=='/'){
+                if(i+1<len && file_contents[i+1]=='/'){
+                    i+=2;
+                    while(i<len && file_contents[i]!='\n'){
+                        i++;
+                    }
+                    i--;
+                }
+            }
+            else if(c=='/'){
                 cout<<"SLASH / null"<<endl;
             }
             else if(c=='-'){
