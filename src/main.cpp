@@ -26,8 +26,17 @@ int main(int argc, char *argv[]) {
         
         // TODO: Uncomment the code below to pass the first stage
         // 
+        int line =1;
+        bool had_error=false;
+
         for(char c:file_contents){
-            if(c=='('){
+            if(c=='\n'){
+                line++;continue;
+            }
+            else if(c==' '|| c=='\t'  || c=='\r'){
+                continue;
+            }
+            else if(c=='('){
                 cout<<"LEFT_PAREN ( null"<<endl;
             }
             else if(c==')'){
@@ -59,6 +68,11 @@ int main(int argc, char *argv[]) {
             }
             else if(c==';'){
                 cout<<"SEMICOLON ; null"<<endl;
+            }
+            else {
+                cerr<<"[line "<<line<<"] Error: Unexpected character: "<<c<<endl;
+                exit(65);
+                return 0;
             }
         }
 
