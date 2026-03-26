@@ -36,7 +36,7 @@ int main(int argc, char *argv[]) {
             else if(c=='}'){
                 cout<<"RIGHT_BRACE } null"<<endl;
             }
-            else if(c=='}'){
+            else if(c=='{'){
                 cout<<"LEFT_BRACE { null"<<endl;
             }
         }
