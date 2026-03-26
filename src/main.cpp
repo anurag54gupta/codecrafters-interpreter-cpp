@@ -72,28 +72,28 @@ int main(int argc, char *argv[]) {
                 cout<<"SEMICOLON ; null"<<endl;
             }
             else if(c=='=' && i+1<len  && file_contents[i+1]=='='){
-                cout<<"EQUAL_EQUAL ; null"<<endl;
+                cout<<"EQUAL_EQUAL == null"<<endl;
             }
             else if(c=='>' && i+1<len  && file_contents[i+1]=='='){
-                cout<<"GREATER_EQUAL ; null"<<endl;
+                cout<<"GREATER_EQUAL >= null"<<endl;
             }
             else if(c=='<' && i+1<len  && file_contents[i+1]=='='){
-                cout<<"LESS_EQUAL ; null"<<endl;
+                cout<<"LESS_EQUAL <= null"<<endl;
             }
             else if(c=='!' && i+1<len  && file_contents[i+1]=='='){
-                cout<<"BANG_EQUAL ; null"<<endl;
+                cout<<"BANG_EQUAL != null"<<endl;
             }
             else if(c=='='){
-                cout<<"EQUAL ; null"<<endl;
+                cout<<"EQUAL = null"<<endl;
             }
             else if(c=='<'){
-                cout<<"LESS ; null"<<endl;
+                cout<<"LESS < null"<<endl;
             }
             else if(c=='>'){
-                cout<<"GREATER ; null"<<endl;
+                cout<<"GREATER > null"<<endl;
             }
             else if(c=='!'){
-                cout<<"BANG ; null"<<endl;
+                cout<<"BANG ! null"<<endl;
             }
             else {
                 cerr<<"[line "<<line<<"] Error: Unexpected character: "<<c<<endl;
