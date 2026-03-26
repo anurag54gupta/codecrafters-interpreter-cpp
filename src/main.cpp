@@ -33,7 +33,14 @@ int main(int argc, char *argv[]) {
             else if(c==')'){
                 cout<<"RIGHT_PAREN ) null"<<endl;
             }
+            else if(c=='}'){
+                cout<<"RIGHT_BRACE } null"<<endl;
+            }
+            else if(c=='}'){
+                cout<<"LEFT_BRACE { null"<<endl;
+            }
         }
+
         // if (!file_contents.empty()) {
         //     std::cerr << "Scanner not implemented" << std::endl;
         //     return 1;
