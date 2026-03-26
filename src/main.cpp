@@ -3,7 +3,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
-
+using namespace std;
 std::string read_file_contents(const std::string& filename);
 
 int main(int argc, char *argv[]) {
@@ -26,6 +26,14 @@ int main(int argc, char *argv[]) {
         
         // TODO: Uncomment the code below to pass the first stage
         // 
+        for(char c:file_contents){
+            if(c=='('){
+                cout<<"LEFT_PAREN ( null"<<endl;
+            }
+            else if(c==')'){
+                cout<<"RIGHT_PAREN ) null"<<endl;
+            }
+        }
         if (!file_contents.empty()) {
             std::cerr << "Scanner not implemented" << std::endl;
             return 1;
