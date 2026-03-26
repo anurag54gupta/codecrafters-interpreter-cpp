@@ -62,7 +62,7 @@ int main(int argc, char *argv[]) {
             else if(c=='+'){
                 cout<<"PLUS + null"<<endl;
             }
-            else if(c=='/'){
+            else if(c=='/' && i+1<len  && file_contents[i+1]=='/'){
                 if(i+1<len && file_contents[i+1]=='/'){
                     i+=2;
                     while(i<len && file_contents[i]!='\n'){
