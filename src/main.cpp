@@ -71,17 +71,19 @@ int main(int argc, char *argv[]) {
             }
             else {
                 cerr<<"[line "<<line<<"] Error: Unexpected character: "<<c<<endl;
-                exit(65);
-                return 0;
+                had_error=true;
             }
         }
-
-
+        
+        
         // if (!file_contents.empty()) {
-        //     std::cerr << "Scanner not implemented" << std::endl;
-        //     return 1;
-        // }
+            //     std::cerr << "Scanner not implemented" << std::endl;
+            //     return 1;
+            // }
         std::cout << "EOF  null" << std::endl; // Placeholder, replace this line when implementing the scanner
+        if(had_error){
+            return 65;
+        }
         
     } else {
         std::cerr << "Unknown command: " << command << std::endl;
