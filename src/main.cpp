@@ -3,9 +3,15 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <vector>
 using namespace std;
 std::string read_file_contents(const std::string& filename);
-
+bool isalpha(char c){
+    if((c<='a'  && c>='z')||(c>='A' && c<='Z')|| (c=='_')){
+        return true;
+    }
+    return false;
+}
 int main(int argc, char *argv[]) {
     // Disable output buffering
     std::cout << std::unitbuf;
@@ -152,6 +158,14 @@ int main(int argc, char *argv[]) {
                 }
                 cout<<"NUMBER "<<lexeme<<" "<<literal<<endl;
 
+            }
+            else if (isalpha(c)) {
+                int start = i;
+                while (i + 1 < len && isalpha(file_contents[i + 1])) {
+                    i++;
+                }
+                string lexeme = file_contents.substr(start, i - start + 1);
+                cout << "IDENTIFIER " << lexeme << " null" << endl;
             }
             else {
                 cerr<<"[line "<<line<<"] Error: Unexpected character: "<<c<<endl;
