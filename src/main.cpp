@@ -168,7 +168,7 @@ int main(int argc, char *argv[]) {
                         lexeme.push_back(file_contents[i+1]);
                         i++;
                     }
-                    if(i+1<len && file_contents[i+1]=' '){
+                    if(i+1<len && file_contents[i+1]==' '){
                         i++;
                         stor.push_back(lexeme);
                         lexeme.clear();
