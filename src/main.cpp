@@ -170,7 +170,7 @@ int main(int argc, char *argv[]) {
                         i++;
                     }
                     if(i+1<len && file_contents[i+1]==' '){
-                        i++;
+                        i+=2;
                         stor.push_back(lexeme);
                         lexeme.clear();
                     }
