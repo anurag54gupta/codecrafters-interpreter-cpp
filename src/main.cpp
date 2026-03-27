@@ -126,6 +126,33 @@ int main(int argc, char *argv[]) {
                     cout<<"STRING "<<lexeme<<" "<<literal<<endl;
                 }
             }
+            else if(isdigit(c)){
+                string lexeme="";
+                lexeme.push_back(c);bool isdecimal=false;
+                while(i+1<len  && isdigit(file_contents[i+1])){
+                    lexeme.push_back(file_contents[i+1]);
+                    i++;
+                }
+                if(i+2<len  && file_contents[i+1]=='.' && isdigit(file_contents[i+2])){
+                    lexeme.push_back(file_contents[i+1]);
+                    i++;isdecimal=true;
+                }
+                while(i+1<len && isdigit(file_contents[i+1])){
+                    lexeme.push_back(file_contents[i+1]);
+                    i++;
+                }
+                string literal=lexeme;
+                while(isdecimal  && literal.back()=='0'){
+                    literal.pop_back();
+                }
+                if(!isdecimal || literal.back()=='.'){
+
+                    if(literal.back()!='.') literal.push_back('.');
+                    literal.push_back('0');
+                }
+                cout<<"NUMBER "<<lexeme<<" "<<literal<<endl;
+
+            }
             else {
                 cerr<<"[line "<<line<<"] Error: Unexpected character: "<<c<<endl;
                 had_error=true;
