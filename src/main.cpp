@@ -159,13 +159,29 @@ int main(int argc, char *argv[]) {
                 cout<<"NUMBER "<<lexeme<<" "<<literal<<endl;
 
             }
-            else if (isalpha(c)) {
-                int start = i;
-                while (i + 1 < len && isalpha(file_contents[i + 1])) {
-                    i++;
+            else if(isalpha(c)){
+                string lexeme="";
+                vector<string>stor;
+                while(1){
+                    lexeme.push_back(file_contents[i]);
+                    while(i+1<len && isalpha(file_contents[i+1])){
+                        lexeme.push_back(file_contents[i+1]);
+                        i++;
+                    }
+                    if(i+1<len && file_contents[i+1]=' '){
+                        i++;
+                        stor.push_back(lexeme);
+                        lexeme.clear();
+                    }
+                    else{
+                        stor.push_back(lexeme);
+                        lexeme.clear();
+                        break;
+                    }
                 }
-                string lexeme = file_contents.substr(start, i - start + 1);
-                cout << "IDENTIFIER " << lexeme << " null" << endl;
+                for(auto &s:stor){
+                    cout<<"IDENTIFIER "<<s<<" null"<<endl;
+                }
             }
             else {
                 cerr<<"[line "<<line<<"] Error: Unexpected character: "<<c<<endl;
