@@ -7,7 +7,7 @@
 using namespace std;
 std::string read_file_contents(const std::string& filename);
 bool isalpha(char c){
-    if((c<='a'  && c>='z')||(c>='A' && c<='Z')|| (c=='_')){
+    if((c>='a'  && c<='z')||(c>='A' && c<='Z')|| (c=='_')){
         return true;
     }
     return false;
@@ -164,7 +164,7 @@ int main(int argc, char *argv[]) {
                 vector<string>stor;
                 while(1){
                     lexeme.push_back(file_contents[i]);
-                    while(i+1<len && (isalpha(file_contents[i+1])||file_contents[i+1]=='\n')){
+                    while(i+1<len && isalpha(file_contents[i+1])){
                         if(file_contents[i+1]=='\n')i++;
                         lexeme.push_back(file_contents[i+1]);
                         i++;
