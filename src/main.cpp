@@ -161,28 +161,12 @@ int main(int argc, char *argv[]) {
             }
             else if(isalpha(c)){
                 string lexeme="";
-                vector<string>stor;
-                while(1){
-                    lexeme.push_back(file_contents[i]);
-                    while(i+1<len && isalpha(file_contents[i+1])){
-                        if(file_contents[i+1]=='\n')i++;
-                        lexeme.push_back(file_contents[i+1]);
-                        i++;
-                    }
-                    if(i+1<len && file_contents[i+1]==' '){
-                        i+=2;
-                        stor.push_back(lexeme);
-                        lexeme.clear();
-                    }
-                    else{
-                        stor.push_back(lexeme);
-                        lexeme.clear();
-                        break;
-                    }
+                // vector<string>stor;
+                while(i+1<len && file_contents[i+1]!=' '){
+                    lexeme.push_back(file_contents[i+1]);
+                    i++;
                 }
-                for(auto &s:stor){
-                    cout<<"IDENTIFIER "<<s<<" null"<<endl;
-                }
+                cout<<"IDENTIFIER "<<lexeme<<" null"<<endl;  
             }
             else {
                 cerr<<"[line "<<line<<"] Error: Unexpected character: "<<c<<endl;
