@@ -162,6 +162,7 @@ int main(int argc, char *argv[]) {
             else if(isalpha(c)){
                 string lexeme="";
                 // vector<string>stor;
+                lexeme.push_back(c);
                 while(i+1<len && file_contents[i+1]!=' '){
                     lexeme.push_back(file_contents[i+1]);
                     i++;
