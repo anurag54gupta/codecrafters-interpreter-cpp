@@ -108,6 +108,24 @@ int main(int argc, char *argv[]) {
             else if(c=='!'){
                 cout<<"BANG ! null"<<endl;
             }
+            else if(c=='"'){
+                int start=i;
+                i++;
+                
+                while(i<len  && file_contents[i]!='"'){
+                    if(file_contents[i]=='\n')line++;
+                    i++;
+                }
+                if(i>=len){
+                    had_error=true;
+                    cerr<<"[line "<<line<<"] Error: Unterminated string."<<endl;
+                }
+                else{
+                    string lexeme=file_contents.substr(start,i-start+1);
+                    string literal=file_contents.substr(start+1,i-start-1);
+                    cout<<"STRING "<<lexeme<<" "<<literal<<endl;
+                }
+            }
             else {
                 cerr<<"[line "<<line<<"] Error: Unexpected character: "<<c<<endl;
                 had_error=true;
