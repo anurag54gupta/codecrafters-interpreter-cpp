@@ -336,7 +336,17 @@ private:
     }
 
     unique_ptr<Expr> expression() {
-        return factor();
+        return term();
+    }
+    unique_ptr<Expr>term(){
+        unique_ptr<Expr>expr=factor();
+        while(match(MINUS) || match(PLUS)){
+            Token op=previous();
+            unique_ptr<Expr>right=factor();
+            // 3. Package it up into our existing Binary box!
+            expr = make_unique<Binary>(std::move(expr), op, std::move(right));
+        } 
+        return expr;
     }
     unique_ptr<Expr>factor(){
         unique_ptr<Expr>expr=unary();
