@@ -276,6 +276,16 @@ class Grouping : public Expr{
         return "(group " + expression->print() + ")";
     }
 };
+class Unary : public Expr{
+    Token op;
+    unique_ptr<Expr>right;
+public:
+    Unary(Token op,unique_ptr<Expr>right):op(op),right(move(right)){}
+    
+    string print() const override{
+        return "(" + op.lexeme + " " + right->print() + ")";
+    }  
+};
 // ==========================================
 // PARSER
 // ==========================================
