@@ -5,7 +5,9 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <memory> // Added for std::unique_ptr
 using namespace std;
+
 std::string read_file_contents(const std::string& filename);
 
 enum TokenType {
@@ -22,12 +24,13 @@ enum TokenType {
     // Literals.
     IDENTIFIER, STRING, NUMBER,
 
-    // Keywords (You can add more here as you build out the language)
+    // Keywords
     AND, CLASS, ELSE, FALSE, FUN, FOR, IF, NIL, OR,
     PRINT, RETURN, SUPER, THIS, TRUE, VAR, WHILE,
 
     END_OF_FILE
 };
+
 string tokenTypeToString(TokenType type) {
     switch (type) {
         case LEFT_PAREN: return "LEFT_PAREN"; case RIGHT_PAREN: return "RIGHT_PAREN";
@@ -68,7 +71,7 @@ public:
         this->line = line;
     }
 
-    void print() {
+    void print() const {
         cout << tokenTypeToString(type) << " " << lexeme << " " << literal << endl;
     }
 };
@@ -82,7 +85,6 @@ private:
     int line = 1;
     bool had_error = false;
     
-    // O(1) Lookup table for reserved keywords
     unordered_map<string, TokenType> keywords;
 
     bool isAtEnd() {
@@ -114,7 +116,6 @@ private:
         tokens.push_back(Token(type, text, literal, line));
     }
 
-    // Handlers for specific multi-character types
     void stringLiteral() {
         while (peek() != '"' && !isAtEnd()) {
             if (peek() == '\n') line++;
@@ -127,7 +128,7 @@ private:
             return;
         }
 
-        advance(); // The closing ".
+        advance(); 
         string value = source.substr(start + 1, current - start - 2);
         addToken(STRING, value);
     }
@@ -135,15 +136,13 @@ private:
     void numberLiteral() {
         while (isdigit(peek())) advance();
 
-        // Look for a fractional part.
         if (peek() == '.' && isdigit(peekNext())) {
-            advance(); // Consume the "."
+            advance(); 
             while (isdigit(peek())) advance();
         }
 
         string value = source.substr(start, current - start);
         
-        // Format the C++ float standard to match your previous logic requirements
         string literal = value;
         bool isdecimal = (literal.find('.') != string::npos);
         if(!isdecimal) {
@@ -157,13 +156,11 @@ private:
     }
 
     void identifierLiteral() {
-        // Fix: Use isalpha/isdigit to grab the full identifier, not just wait for a space
         while (isalnum(peek()) || peek() == '_') advance();
 
         string text = source.substr(start, current - start);
         TokenType type = IDENTIFIER;
         
-        // O(1) Lookup: Check if the identifier is a reserved keyword
         if (keywords.find(text) != keywords.end()) {
             type = keywords[text];
         }
@@ -175,7 +172,6 @@ public:
     Scanner(string source_code) {
         source = source_code;
         
-        // Initialize Keywords Map
         keywords["and"] = AND;       keywords["class"] = CLASS;
         keywords["else"] = ELSE;     keywords["false"] = FALSE;
         keywords["for"] = FOR;       keywords["fun"] = FUN;
@@ -213,7 +209,6 @@ public:
             case '>': addToken(match('=') ? GREATER_EQUAL : GREATER); break;
             case '/':
                 if (match('/')) {
-                    // A comment goes until the end of the line.
                     while (peek() != '\n' && !isAtEnd()) advance();
                 } else {
                     addToken(SLASH);
@@ -222,7 +217,7 @@ public:
             case ' ':
             case '\r':
             case '\t':
-                break; // Ignore whitespace.
+                break; 
             case '\n':
                 line++;
                 break;
@@ -240,41 +235,104 @@ public:
         }
     }
 
-    void printTokens() {
-        for (Token& token : tokens) {
+    void printTokens() const {
+        for (const Token& token : tokens) {
             token.print();
         }
     }
 
-    bool hasError() {
+    bool hasError() const {
         return had_error;
     }
+
+    // ADDED: Getter so the parser can access the scanned tokens
+    const vector<Token>& getTokens() const {
+        return tokens;
+    }
 };
-// bool isalpha(char c){
-//     if((c>='a'  && c<='z')||(c>='A' && c<='Z')|| (c=='_')){
-//         return true;
-//     }
-//     return false;
-// }
+
+// ==========================================
+// AST (Abstract Syntax Tree) NODES
+// ==========================================
+class Expr {
+public:
+    virtual ~Expr() = default;
+    virtual string print() const = 0; 
+};
+
+class Literal : public Expr {
+    string value;
+public:
+    Literal(string val) : value(val) {}
+    string print() const override {
+        return value;
+    }
+};
+
+// ==========================================
+// PARSER
+// ==========================================
+class Parser {
+private:
+    vector<Token> tokens;
+    int current = 0;
+
+    Token peek() {
+        return tokens[current];
+    }
+
+    bool isAtEnd() {
+        return peek().type == END_OF_FILE;
+    }
+
+    Token advance() {
+        if (!isAtEnd()) current++;
+        return tokens[current - 1];
+    }
+
+    bool check(TokenType type) {
+        if (isAtEnd()) return false;
+        return peek().type == type;
+    }
+
+    bool match(TokenType type) {
+        if (check(type)) {
+            advance();
+            return true;
+        }
+        return false;
+    }
+
+public:
+    Parser(const vector<Token>& tokens) : tokens(tokens) {}
+
+    unique_ptr<Expr> parse() {
+        if (match(FALSE)) return make_unique<Literal>("false");
+        if (match(TRUE))  return make_unique<Literal>("true");
+        if (match(NIL))   return make_unique<Literal>("nil");
+        
+        return nullptr;
+    }
+};
+
+// ==========================================
+// MAIN EXECUTION
+// ==========================================
 int main(int argc, char *argv[]) {
-    // Disable output buffering
     std::cout << std::unitbuf;
     std::cerr << std::unitbuf;
 
-    // You can use print statements as follows for debugging, they'll be visible when running tests.
     std::cerr << "Logs from your program will appear here!" << std::endl;
 
     if (argc < 3) {
-        std::cerr << "Usage: ./your_program tokenize <filename>" << std::endl;
+        std::cerr << "Usage: ./your_program <command> <filename>" << std::endl;
         return 1;
     }
 
     const std::string command = argv[1];
+    std::string file_contents = read_file_contents(argv[2]);
 
     if (command == "tokenize") {
-        std::string file_contents = read_file_contents(argv[2]);
-        
-        // Use the new Scanner class!
         Scanner scanner(file_contents);
         scanner.scanTokens();
         scanner.printTokens();
@@ -283,6 +341,21 @@ int main(int argc, char *argv[]) {
             return 65;
         }
     } 
+    else if (command == "parse") {
+        // 1. Scan the tokens first
+        Scanner scanner(file_contents);
+        scanner.scanTokens();
+        if (scanner.hasError()) return 65;
+
+        // 2. Pass the tokens to the Parser
+        Parser parser(scanner.getTokens());
+        unique_ptr<Expr> expression = parser.parse();
+        
+        // 3. Print the AST
+        if (expression != nullptr) {
+            std::cout << expression->print() << std::endl;
+        }
+    }
     else {
         std::cerr << "Unknown command: " << command << std::endl;
         return 1;
