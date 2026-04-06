@@ -323,9 +323,16 @@ private:
     }
 
     unique_ptr<Expr> expression() {
+        return unary();
+    }
+    unique_ptr<Expr>unary(){
+        if(match(BANG)  || match(MINUS)){
+            Token op=previous();
+            unique_ptr<Expr>right=unary();
+            return make_unique<Unary>(op,move(right));
+        }
         return primary();
     }
-
     // NEW: primary() handles literals and parentheses
     unique_ptr<Expr> primary() {
         if (match(FALSE)) return make_unique<Literal>("false");
