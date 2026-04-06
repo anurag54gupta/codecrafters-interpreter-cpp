@@ -339,10 +339,10 @@ private:
         return equality();
     }
     unique_ptr<Expr>equality(){
-        unique_ptr<Expr>expr=term();
+        unique_ptr<Expr>expr=comparison();
         while(match(EQUAL)  || match(EQUAL_EQUAL)){
             Token op=previous();
-            unique_ptr<Expr>right=term();
+            unique_ptr<Expr>right=comparison();
             expr=make_unique<Binary>(move(expr),op,move(right));
         }
         return expr;
