@@ -286,6 +286,19 @@ public:
         return "(" + op.lexeme + " " + right->print() + ")";
     }  
 };
+class Binary : public Expr{
+    unique_ptr<Expr> left;
+    Token op;
+    unique_ptr<Expr> right;
+public:
+    Binary(unique_ptr<Expr> left, Token op, unique_ptr<Expr> right) :
+     left(std::move(left)), op(op), right(std::move(right)) {}
+
+    string print() const override {
+        // Formats as "(* 16.0 38.0)"
+        return "(" + op.lexeme + " " + left->print() + " " + right->print() + ")";
+    }
+};
 // ==========================================
 // PARSER
 // ==========================================
@@ -323,7 +336,18 @@ private:
     }
 
     unique_ptr<Expr> expression() {
-        return unary();
+        return factor();
+    }
+    unique_ptr<Expr>factor(){
+        unique_ptr<Expr>expr=unary();
+        while(match(SLASH)  || match(STAR)){
+            Token op=previous();
+            unique_ptr<Expr> right = unary();
+            // 3. Package the left, operator, and right into a Binary box.
+            // Then make THAT box the new 'left' side in case the loop continues!
+            expr = make_unique<Binary>(std::move(expr), op, std::move(right));
+        }
+        return expr;
     }
     unique_ptr<Expr>unary(){
         if(match(BANG)  || match(MINUS)){
