@@ -463,11 +463,11 @@ int main(int argc, char *argv[]) {
         Parser parser(scanner.getTokens());
         unique_ptr<Expr> expression = parser.parse();
         
+        if (parser.hasError()) return 65;
         // 3. Print the AST
         if (expression != nullptr) {
             std::cout << expression->print() << std::endl;
         }
-        if (parser.hasError()) return 65;
     }
     else {
         std::cerr << "Unknown command: " << command << std::endl;
