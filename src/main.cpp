@@ -276,7 +276,7 @@ class Parser {
 private:
     vector<Token> tokens;
     int current = 0;
-
+    bool has_error =false;
     Token peek() {
         return tokens[current];
     }
@@ -284,7 +284,9 @@ private:
     bool isAtEnd() {
         return peek().type == END_OF_FILE;
     }
-
+    Token previous (){
+        return tokens[current-1];
+    }
     Token advance() {
         if (!isAtEnd()) current++;
         return tokens[current - 1];
@@ -310,7 +312,11 @@ public:
         if (match(FALSE)) return make_unique<Literal>("false");
         if (match(TRUE))  return make_unique<Literal>("true");
         if (match(NIL))   return make_unique<Literal>("nil");
-        
+        if(match(NUMBER)){
+            return make_unique<Literal>(previous().literal);
+        }
+        has_error=true;
+        cerr<<"[line "<<peek().line<<"] Error at '"<<peek().lexeme<<"': Expect expression."<<endl;
         return nullptr;
     }
 };
