@@ -353,7 +353,7 @@ private:
             Token op=previous();
             unique_ptr<Expr>right=factor();
             // 3. Package it up into our existing Binary box!
-            expr = make_unique<Binary>(move(expr), op, smove(right));
+            expr = make_unique<Binary>(move(expr), op, move(right));
         } 
         return expr;
     }
