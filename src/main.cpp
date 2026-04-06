@@ -467,6 +467,7 @@ int main(int argc, char *argv[]) {
         if (expression != nullptr) {
             std::cout << expression->print() << std::endl;
         }
+        if (parser.hasError()) return 65;
     }
     else {
         std::cerr << "Unknown command: " << command << std::endl;
