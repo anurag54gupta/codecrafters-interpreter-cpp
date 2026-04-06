@@ -336,7 +336,16 @@ private:
     }
 
     unique_ptr<Expr> expression() {
-        return comparison();
+        return equality();
+    }
+    unique_ptr<Expr>equality(){
+        unique_ptr<Expr>expr=term();
+        while(match(EQUAL)  || match(EQUAL_EQUAL)){
+            Token op=previous();
+            unique_ptr<Expr>right=term();
+            expr=make_unique<Binary>(move(expr),op,move(right));
+        }
+        return expr;
     }
     unique_ptr<Expr>comparison(){
         unique_ptr<Expr>expr=term();
