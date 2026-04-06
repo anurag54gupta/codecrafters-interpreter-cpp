@@ -315,6 +315,9 @@ public:
         if(match(NUMBER)){
             return make_unique<Literal>(previous().literal);
         }
+        if(match(STRING)){
+            return make_unique<Literal>(previous().literal);
+        }
         has_error=true;
         cerr<<"[line "<<peek().line<<"] Error at '"<<peek().lexeme<<"': Expect expression."<<endl;
         return nullptr;
