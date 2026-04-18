@@ -265,6 +265,12 @@ class LoxValue{
         LoxValue(bool b) : type(BOOL), boolean_value(b) {}
         LoxValue(double n) : type(NUMBER), number_value(n) {}
         LoxValue(string s) : type(STRING), string_value(s) {}
+
+        bool isTruthy() const{
+            if(type==NIL) return false;
+            if(type==BOOL) return boolean_value;
+            return true;
+        }
         // A helper to format the value for the console
         string toString() const {
             if (type == NIL) return "nil";
@@ -324,8 +330,18 @@ public:
     string print() const override{
         return "(" + op.lexeme + " " + right->print() + ")";
     }  
-    // Dummy for now so code compiles
-    LoxValue evaluate() const override { return LoxValue(); }
+    
+    LoxValue evaluate() const override {
+        LoxValue right_val=right->evaluate();
+        switch(op.type){
+            case BANG:
+                return (!right_val.isTruthy());
+            case MINUS:
+                return LoxValue(-right_val.number_value);
+            default:
+                return LoxValue();
+        }
+     }
 };
 class Binary : public Expr{
     unique_ptr<Expr> left;
