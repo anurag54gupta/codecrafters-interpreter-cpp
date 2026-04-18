@@ -356,7 +356,22 @@ public:
         return "(" + op.lexeme + " " + left->print() + " " + right->print() + ")";
     }
     // Dummy for now so code compiles
-    LoxValue evaluate() const override { return LoxValue(); }
+    LoxValue evaluate() const override {
+        LoxValue left_val = left->evaluate();
+        LoxValue right_val = right->evaluate();
+
+        switch (op.type) {
+            case STAR:
+                return LoxValue(left_val.number_value * right_val.number_value);
+            case SLASH:
+                // We can safely divide here since the stage notes state: 
+                // "you can assume we will not test for error cases" (like division by zero).
+                return LoxValue(left_val.number_value / right_val.number_value);
+            default:
+                // Other operators (+, -, ==, etc.) will be added in later stages
+                return LoxValue();
+        }
+     }
 };
 // ==========================================
 // PARSER
