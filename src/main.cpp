@@ -378,10 +378,18 @@ public:
                 // Other operators (+, -, ==, etc.) will be added in later stages
             case MINUS:
                 return LoxValue(left_val.number_value - right_val.number_value);
+            case GREATER:
+                return LoxValue(left_val.number_value > right_val.number_value);
+            case GREATER_EQUAL:
+                return LoxValue(left_val.number_value >= right_val.number_value);
+            case LESS:
+                return LoxValue(left_val.number_value < right_val.number_value);
+            case LESS_EQUAL:
+                return LoxValue(left_val.number_value <= right_val.number_value);
             default : 
                 break;
         }
-     }
+    }
 };
 // ==========================================
 // PARSER
