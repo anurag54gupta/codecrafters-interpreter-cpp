@@ -367,9 +367,19 @@ public:
                 // We can safely divide here since the stage notes state: 
                 // "you can assume we will not test for error cases" (like division by zero).
                 return LoxValue(left_val.number_value / right_val.number_value);
-            default:
+            case PLUS:
+                if (left_val.type == LoxValue::NUMBER && right_val.type == LoxValue::NUMBER) {
+                    return LoxValue(left_val.number_value + right_val.number_value);
+                }
+                if (left_val.type == LoxValue::STRING && right_val.type == LoxValue::STRING) {
+                    return LoxValue(left_val.string_value + right_val.string_value);
+                }
+                break;
                 // Other operators (+, -, ==, etc.) will be added in later stages
-                return LoxValue();
+            case MINUS:
+                return LoxValue(left_val.number_value - right_val.number_value);
+            default : 
+                break;
         }
      }
 };
