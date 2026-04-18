@@ -270,7 +270,17 @@ class LoxValue{
             if (type == NIL) return "nil";
             if (type == BOOL) return boolean_value ? "true" : "false";
             if (type == STRING) return string_value;
-            if (type == NUMBER) return to_string(number_value); 
+            if (type == NUMBER){
+                 string str=to_string(number_value);
+                 str.erase(str.find_last_not_of('0') + 1, std::string::npos);
+            
+                // If it ends with a decimal point (like "10."), remove the point too!
+                if (str.back() == '.') {
+                    str.pop_back();
+                }
+                
+                return str;
+            }
             return "unknown";
         }
 };
@@ -283,20 +293,16 @@ class Expr {
 };
 
 class Literal : public Expr {
-    string value;
+    LoxValue value;
+    string printStr;
 public:
-    Literal(string val) : value(val) {}
+    Literal(LoxValue val, string printStr) : value(val), printStr(printStr) {}
     string print() const override {
-        return value;
+        return printStr;
     }
     // NEW: Evaluating a literal
     LoxValue evaluate() const override {
-        if (value == "true")  return LoxValue(true);
-        if (value == "false") return LoxValue(false);
-        if (value == "nil")   return LoxValue(); // Empty constructor defaults to NIL
-        
-        
-        return LoxValue(); 
+       return value;
     }
 };
 class Grouping : public Expr{
@@ -327,7 +333,7 @@ class Binary : public Expr{
     unique_ptr<Expr> right;
 public:
     Binary(unique_ptr<Expr> left, Token op, unique_ptr<Expr> right) :
-     left(std::move(left)), op(op), right(std::move(right)) {}
+    left(std::move(left)), op(op), right(std::move(right)) {}
 
     string print() const override {
         // Formats as "(* 16.0 38.0)"
@@ -424,14 +430,17 @@ private:
     }
     // NEW: primary() handles literals and parentheses
     unique_ptr<Expr> primary() {
-        if (match(FALSE)) return make_unique<Literal>("false");
-        if (match(TRUE))  return make_unique<Literal>("true");
-        if (match(NIL))   return make_unique<Literal>("nil");
+        if (match(FALSE)) return make_unique<Literal>(LoxValue(false),"false");
+        if (match(TRUE))  return make_unique<Literal>(LoxValue(true),"true");
+        if (match(NIL))   return make_unique<Literal>(LoxValue(),"nil");
         
-        if (match(NUMBER)) return make_unique<Literal>(previous().literal); 
+        if (match(NUMBER)){
+            double val=stod(previous().literal);
+            return make_unique<Literal>(LoxValue(val),previous().literal); 
+        }
         
         // Added support for STRING literals
-        if (match(STRING)) return make_unique<Literal>(previous().literal);
+        if (match(STRING)) return make_unique<Literal>(LoxValue(previous().literal),previous().literal);
 
         // Parsing Parentheses (Grouping)
         if (match(LEFT_PAREN)) {
