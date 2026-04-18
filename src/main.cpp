@@ -254,10 +254,32 @@ public:
 // ==========================================
 // AST (Abstract Syntax Tree) NODES
 // ==========================================
+class LoxValue{
+    public:
+        enum type {NIL , BOOL ,NUMBER,STRING }type;
+        bool boolean_value=false;
+        double number_value=0.0;
+        string string_value="";
+        // Constructors for the different types
+        LoxValue() : type(NIL) {}
+        LoxValue(bool b) : type(BOOL), boolean_value(b) {}
+        LoxValue(double n) : type(NUMBER), number_value(n) {}
+        LoxValue(string s) : type(STRING), string_value(s) {}
+        // A helper to format the value for the console
+        string toString() const {
+            if (type == NIL) return "nil";
+            if (type == BOOL) return boolean_value ? "true" : "false";
+            if (type == STRING) return string_value;
+            if (type == NUMBER) return to_string(number_value); 
+            return "unknown";
+        }
+};
+
 class Expr {
-public:
-    virtual ~Expr() = default;
-    virtual string print() const = 0; 
+    public:
+        virtual ~Expr() = default;
+        virtual string print() const = 0; 
+        virtual LoxValue evaluate() const=0;
 };
 
 class Literal : public Expr {
@@ -267,6 +289,15 @@ public:
     string print() const override {
         return value;
     }
+    // NEW: Evaluating a literal
+    LoxValue evaluate() const override {
+        if (value == "true")  return LoxValue(true);
+        if (value == "false") return LoxValue(false);
+        if (value == "nil")   return LoxValue(); // Empty constructor defaults to NIL
+        
+        
+        return LoxValue(); 
+    }
 };
 class Grouping : public Expr{
     unique_ptr<Expr>expression;
@@ -275,6 +306,8 @@ class Grouping : public Expr{
     string print() const override{
         return "(group " + expression->print() + ")";
     }
+    // Just passing the evaluation down to the expression inside
+    LoxValue evaluate() const override { return expression->evaluate(); }
 };
 class Unary : public Expr{
     Token op;
@@ -285,6 +318,8 @@ public:
     string print() const override{
         return "(" + op.lexeme + " " + right->print() + ")";
     }  
+    // Dummy for now so code compiles
+    LoxValue evaluate() const override { return LoxValue(); }
 };
 class Binary : public Expr{
     unique_ptr<Expr> left;
@@ -298,6 +333,8 @@ public:
         // Formats as "(* 16.0 38.0)"
         return "(" + op.lexeme + " " + left->print() + " " + right->print() + ")";
     }
+    // Dummy for now so code compiles
+    LoxValue evaluate() const override { return LoxValue(); }
 };
 // ==========================================
 // PARSER
@@ -420,13 +457,10 @@ public:
         // Entry point for parsing
         return expression();
     }
-
     bool hasError() const {
         return has_error;
     }
-    
 };
-
 // ==========================================
 // MAIN EXECUTION
 // ==========================================
@@ -467,6 +501,23 @@ int main(int argc, char *argv[]) {
         // 3. Print the AST
         if (expression != nullptr) {
             std::cout << expression->print() << std::endl;
+        }
+    }
+    else if (command == "evaluate") {
+        // 1. Scan
+        Scanner scanner(file_contents);
+        scanner.scanTokens();
+        if (scanner.hasError()) return 65;
+
+        // 2. Parse
+        Parser parser(scanner.getTokens());
+        unique_ptr<Expr> expression = parser.parse();
+        if (parser.hasError()) return 65;
+
+        // 3. Evaluate and Print
+        if (expression != nullptr) {
+            LoxValue result = expression->evaluate();
+            std::cout << result.toString() << std::endl;
         }
     }
     else {
