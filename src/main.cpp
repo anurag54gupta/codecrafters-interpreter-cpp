@@ -289,6 +289,19 @@ class LoxValue{
             }
             return "unknown";
         }
+        bool isEqual(const LoxValue& other) const {
+            // If the types are different, they are definitely not equal!
+            if (type != other.type) return false;
+
+            // If types are the same, compare their inner values based on the type
+            switch (type) {
+                case NIL:    return true; // nil is only equal to nil
+                case BOOL:   return boolean_value == other.boolean_value;
+                case NUMBER: return number_value == other.number_value;
+                case STRING: return string_value == other.string_value;
+                default:     return false;
+            }
+        }
 };
 
 class Expr {
@@ -386,6 +399,11 @@ public:
                 return LoxValue(left_val.number_value < right_val.number_value);
             case LESS_EQUAL:
                 return LoxValue(left_val.number_value <= right_val.number_value);
+            case EQUAL_EQUAL:
+                return LoxValue(left_val.isEqual(right_val));
+            case BANG_EQUAL:
+                // BANG_EQUAL is just the logical negation of EQUAL_EQUAL
+                return LoxValue(!left_val.isEqual(right_val));
             default : 
                 break;
         }
