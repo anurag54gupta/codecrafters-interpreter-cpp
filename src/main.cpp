@@ -603,8 +603,14 @@ int main(int argc, char *argv[]) {
 
         // 3. Evaluate and Print
         if (expression != nullptr) {
-            LoxValue result = expression->evaluate();
-            std::cout << result.toString() << std::endl;
+            try {
+                LoxValue result = expression->evaluate();
+                std::cout << result.toString() << std::endl;
+            } catch (const RuntimeError& error) {
+                // Print error message and line number to stderr
+                std::cerr << error.what() << "\n[line " << error.token.line << "]" << std::endl;
+                return 70; // Exit code for runtime errors
+            }
         }
     }
     else {
