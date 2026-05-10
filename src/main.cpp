@@ -371,6 +371,12 @@ class Binary : public Expr{
     unique_ptr<Expr> left;
     Token op;
     unique_ptr<Expr> right;
+
+    void checkNumberOperands(const Token& op, const LoxValue& left, const LoxValue& right) const {
+        if (left.type != LoxValue::NUMBER || right.type != LoxValue::NUMBER) {
+            throw RuntimeError(op, "Operands must be numbers.");
+        }
+    }
 public:
     Binary(unique_ptr<Expr> left, Token op, unique_ptr<Expr> right) :
     left(std::move(left)), op(op), right(std::move(right)) {}
@@ -386,11 +392,30 @@ public:
 
         switch (op.type) {
             case STAR:
+                checkNumberOperands(op, left_val, right_val);
                 return LoxValue(left_val.number_value * right_val.number_value);
             case SLASH:
-                // We can safely divide here since the stage notes state: 
-                // "you can assume we will not test for error cases" (like division by zero).
+                checkNumberOperands(op, left_val, right_val);
                 return LoxValue(left_val.number_value / right_val.number_value);
+            case MINUS:
+                checkNumberOperands(op, left_val, right_val);
+                return LoxValue(left_val.number_value - right_val.number_value);
+            case GREATER:
+                checkNumberOperands(op, left_val, right_val);
+                return LoxValue(left_val.number_value > right_val.number_value);
+                
+            case GREATER_EQUAL:
+                checkNumberOperands(op, left_val, right_val);
+                return LoxValue(left_val.number_value >= right_val.number_value);
+
+            case LESS:
+                checkNumberOperands(op, left_val, right_val);
+                return LoxValue(left_val.number_value < right_val.number_value);
+
+            case LESS_EQUAL:
+                checkNumberOperands(op, left_val, right_val);
+                return LoxValue(left_val.number_value <= right_val.number_value);
+
             case PLUS:
                 if (left_val.type == LoxValue::NUMBER && right_val.type == LoxValue::NUMBER) {
                     return LoxValue(left_val.number_value + right_val.number_value);
@@ -398,25 +423,15 @@ public:
                 if (left_val.type == LoxValue::STRING && right_val.type == LoxValue::STRING) {
                     return LoxValue(left_val.string_value + right_val.string_value);
                 }
-                break;
-                // Other operators (+, -, ==, etc.) will be added in later stages
-            case MINUS:
-                return LoxValue(left_val.number_value - right_val.number_value);
-            case GREATER:
-                return LoxValue(left_val.number_value > right_val.number_value);
-            case GREATER_EQUAL:
-                return LoxValue(left_val.number_value >= right_val.number_value);
-            case LESS:
-                return LoxValue(left_val.number_value < right_val.number_value);
-            case LESS_EQUAL:
-                return LoxValue(left_val.number_value <= right_val.number_value);
+                // If they aren't both numbers or both strings:
+                throw RuntimeError(op, "Operands must be two numbers or two strings.");
+
             case EQUAL_EQUAL:
                 return LoxValue(left_val.isEqual(right_val));
             case BANG_EQUAL:
-                // BANG_EQUAL is just the logical negation of EQUAL_EQUAL
                 return LoxValue(!left_val.isEqual(right_val));
             default : 
-                break;
+                return LoxValue();
         }
     }
 };
