@@ -6,6 +6,7 @@
 #include <vector>
 #include <unordered_map>
 #include <memory> // Added for std::unique_ptr
+#include <stdexcept>
 using namespace std;
 
 std::string read_file_contents(const std::string& filename);
@@ -251,6 +252,12 @@ public:
     }
 };
 
+class RuntimeError : public std::runtime_error {
+public:
+    Token token;
+    RuntimeError(const Token& token, const std::string& message)
+        : std::runtime_error(message), token(token) {}
+};
 // ==========================================
 // AST (Abstract Syntax Tree) NODES
 // ==========================================
@@ -346,10 +353,14 @@ public:
     
     LoxValue evaluate() const override {
         LoxValue right_val=right->evaluate();
-        switch(op.type){
+        switch(op.type) {
             case BANG:
-                return (!right_val.isTruthy());
+                return LoxValue(!right_val.isTruthy());
             case MINUS:
+                // Check for Runtime Error
+                if (right_val.type != LoxValue::NUMBER) {
+                    throw RuntimeError(op, "Operand must be a number.");
+                }
                 return LoxValue(-right_val.number_value);
             default:
                 return LoxValue();
