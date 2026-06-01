@@ -1,0 +1,8 @@
+print "Hello, Professor!";
+print 10 + 20 * 3;
+print 5 > 3 == true;
+
+"This is an expression statement. It evaluates but does nothing.";
+2 + 2; 
+
+print "Notice how the math above didn't print? That's because it lacked a print statement!";

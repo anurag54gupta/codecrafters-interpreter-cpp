@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
-#include <memory> // Added for std::unique_ptr
+#include <memory>
 #include <stdexcept>
 using namespace std;
 
@@ -246,7 +246,6 @@ public:
         return had_error;
     }
 
-    // ADDED: Getter so the parser can access the scanned tokens
     const vector<Token>& getTokens() const {
         return tokens;
     }
@@ -258,16 +257,17 @@ public:
     RuntimeError(const Token& token, const std::string& message)
         : std::runtime_error(message), token(token) {}
 };
+
 // ==========================================
 // AST (Abstract Syntax Tree) NODES
 // ==========================================
-class LoxValue{
+class LoxValue {
     public:
         enum type {NIL , BOOL ,NUMBER,STRING }type;
         bool boolean_value=false;
         double number_value=0.0;
         string string_value="";
-        // Constructors for the different types
+
         LoxValue() : type(NIL) {}
         LoxValue(bool b) : type(BOOL), boolean_value(b) {}
         LoxValue(double n) : type(NUMBER), number_value(n) {}
@@ -278,7 +278,7 @@ class LoxValue{
             if(type==BOOL) return boolean_value;
             return true;
         }
-        // A helper to format the value for the console
+
         string toString() const {
             if (type == NIL) return "nil";
             if (type == BOOL) return boolean_value ? "true" : "false";
@@ -287,22 +287,18 @@ class LoxValue{
                  string str=to_string(number_value);
                  str.erase(str.find_last_not_of('0') + 1, std::string::npos);
             
-                // If it ends with a decimal point (like "10."), remove the point too!
                 if (str.back() == '.') {
                     str.pop_back();
                 }
-                
                 return str;
             }
             return "unknown";
         }
-        bool isEqual(const LoxValue& other) const {
-            // If the types are different, they are definitely not equal!
-            if (type != other.type) return false;
 
-            // If types are the same, compare their inner values based on the type
+        bool isEqual(const LoxValue& other) const {
+            if (type != other.type) return false;
             switch (type) {
-                case NIL:    return true; // nil is only equal to nil
+                case NIL:    return true;
                 case BOOL:   return boolean_value == other.boolean_value;
                 case NUMBER: return number_value == other.number_value;
                 case STRING: return string_value == other.string_value;
@@ -323,25 +319,19 @@ class Literal : public Expr {
     string printStr;
 public:
     Literal(LoxValue val, string printStr) : value(val), printStr(printStr) {}
-    string print() const override {
-        return printStr;
-    }
-    // NEW: Evaluating a literal
-    LoxValue evaluate() const override {
-       return value;
-    }
+    string print() const override { return printStr; }
+    LoxValue evaluate() const override { return value; }
 };
-class Grouping : public Expr{
+
+class Grouping : public Expr {
     unique_ptr<Expr>expression;
-    public:
+public:
     Grouping(unique_ptr<Expr>expr):expression(move(expr)){}
-    string print() const override{
-        return "(group " + expression->print() + ")";
-    }
-    // Just passing the evaluation down to the expression inside
+    string print() const override { return "(group " + expression->print() + ")"; }
     LoxValue evaluate() const override { return expression->evaluate(); }
 };
-class Unary : public Expr{
+
+class Unary : public Expr {
     Token op;
     unique_ptr<Expr>right;
 public:
@@ -357,7 +347,6 @@ public:
             case BANG:
                 return LoxValue(!right_val.isTruthy());
             case MINUS:
-                // Check for Runtime Error
                 if (right_val.type != LoxValue::NUMBER) {
                     throw RuntimeError(op, "Operand must be a number.");
                 }
@@ -367,7 +356,8 @@ public:
         }
      }
 };
-class Binary : public Expr{
+
+class Binary : public Expr {
     unique_ptr<Expr> left;
     Token op;
     unique_ptr<Expr> right;
@@ -382,10 +372,9 @@ public:
     left(std::move(left)), op(op), right(std::move(right)) {}
 
     string print() const override {
-        // Formats as "(* 16.0 38.0)"
         return "(" + op.lexeme + " " + left->print() + " " + right->print() + ")";
     }
-    // Dummy for now so code compiles
+
     LoxValue evaluate() const override {
         LoxValue left_val = left->evaluate();
         LoxValue right_val = right->evaluate();
@@ -403,19 +392,15 @@ public:
             case GREATER:
                 checkNumberOperands(op, left_val, right_val);
                 return LoxValue(left_val.number_value > right_val.number_value);
-                
             case GREATER_EQUAL:
                 checkNumberOperands(op, left_val, right_val);
                 return LoxValue(left_val.number_value >= right_val.number_value);
-
             case LESS:
                 checkNumberOperands(op, left_val, right_val);
                 return LoxValue(left_val.number_value < right_val.number_value);
-
             case LESS_EQUAL:
                 checkNumberOperands(op, left_val, right_val);
                 return LoxValue(left_val.number_value <= right_val.number_value);
-
             case PLUS:
                 if (left_val.type == LoxValue::NUMBER && right_val.type == LoxValue::NUMBER) {
                     return LoxValue(left_val.number_value + right_val.number_value);
@@ -423,9 +408,7 @@ public:
                 if (left_val.type == LoxValue::STRING && right_val.type == LoxValue::STRING) {
                     return LoxValue(left_val.string_value + right_val.string_value);
                 }
-                // If they aren't both numbers or both strings:
                 throw RuntimeError(op, "Operands must be two numbers or two strings.");
-
             case EQUAL_EQUAL:
                 return LoxValue(left_val.isEqual(right_val));
             case BANG_EQUAL:
@@ -435,6 +418,35 @@ public:
         }
     }
 };
+
+// ==========================================
+// STATEMENTS
+// ==========================================
+class Stmt {
+public:
+    virtual ~Stmt() = default;
+    virtual void execute() const = 0;
+};
+
+class PrintStmt : public Stmt {
+    unique_ptr<Expr> expression;
+public:
+    PrintStmt(unique_ptr<Expr> expr) : expression(move(expr)) {}
+    void execute() const override {
+        LoxValue value = expression->evaluate();
+        cout << value.toString() << endl;
+    }
+};
+
+class ExpressionStmt : public Stmt {
+    unique_ptr<Expr> expression;
+public:
+    ExpressionStmt(unique_ptr<Expr> expr) : expression(move(expr)) {}
+    void execute() const override {
+        expression->evaluate(); // Evaluate it for side effects and discard the result
+    }
+};
+
 // ==========================================
 // PARSER
 // ==========================================
@@ -442,17 +454,12 @@ class Parser {
 private:
     vector<Token> tokens;
     int current = 0;
-    bool has_error =false;
-    Token peek() {
-        return tokens[current];
-    }
+    bool has_error = false;
 
-    bool isAtEnd() {
-        return peek().type == END_OF_FILE;
-    }
-    Token previous (){
-        return tokens[current-1];
-    }
+    Token peek() { return tokens[current]; }
+    bool isAtEnd() { return peek().type == END_OF_FILE; }
+    Token previous() { return tokens[current - 1]; }
+    
     Token advance() {
         if (!isAtEnd()) current++;
         return tokens[current - 1];
@@ -471,106 +478,137 @@ private:
         return false;
     }
 
+    Token consume(TokenType type, string message) {
+        if (check(type)) return advance();
+        has_error = true;
+        std::cerr << "[line " << peek().line << "] Error at '" << peek().lexeme << "': " << message << std::endl;
+        return peek();
+    }
+
+    // --- Statement Parsing ---
+    unique_ptr<Stmt> statement() {
+        if (match(PRINT)) return printStatement();
+        return expressionStatement();
+    }
+
+    unique_ptr<Stmt> printStatement() {
+        unique_ptr<Expr> value = expression();
+        consume(SEMICOLON, "Expect ';' after value.");
+        return make_unique<PrintStmt>(move(value));
+    }
+
+    unique_ptr<Stmt> expressionStatement() {
+        unique_ptr<Expr> expr = expression();
+        consume(SEMICOLON, "Expect ';' after expression.");
+        return make_unique<ExpressionStmt>(move(expr));
+    }
+
+    // --- Expression Parsing ---
     unique_ptr<Expr> expression() {
         return equality();
     }
-    unique_ptr<Expr>equality(){
-        unique_ptr<Expr>expr=comparison();
-        while(match(BANG_EQUAL)  || match(EQUAL_EQUAL)){
-            Token op=previous();
-            unique_ptr<Expr>right=comparison();
-            expr=make_unique<Binary>(move(expr),op,move(right));
+
+    unique_ptr<Expr> equality() {
+        unique_ptr<Expr> expr = comparison();
+        while (match(BANG_EQUAL) || match(EQUAL_EQUAL)) {
+            Token op = previous();
+            unique_ptr<Expr> right = comparison();
+            expr = make_unique<Binary>(move(expr), op, move(right));
         }
         return expr;
     }
-    unique_ptr<Expr>comparison(){
-        unique_ptr<Expr>expr=term();
-        while(match(LESS)  || match(LESS_EQUAL)|| match(GREATER)|| match(GREATER_EQUAL)){
-            Token op=previous();
-            unique_ptr<Expr>right=term();
-            expr=make_unique<Binary>(move(expr),op,move(right));
+
+    unique_ptr<Expr> comparison() {
+        unique_ptr<Expr> expr = term();
+        while (match(LESS) || match(LESS_EQUAL) || match(GREATER) || match(GREATER_EQUAL)) {
+            Token op = previous();
+            unique_ptr<Expr> right = term();
+            expr = make_unique<Binary>(move(expr), op, move(right));
         }
         return expr;
     }
-    unique_ptr<Expr>term(){
-        unique_ptr<Expr>expr=factor();
-        while(match(MINUS) || match(PLUS)){
-            Token op=previous();
-            unique_ptr<Expr>right=factor();
-            // 3. Package it up into our existing Binary box!
+
+    unique_ptr<Expr> term() {
+        unique_ptr<Expr> expr = factor();
+        while (match(MINUS) || match(PLUS)) {
+            Token op = previous();
+            unique_ptr<Expr> right = factor();
             expr = make_unique<Binary>(move(expr), op, move(right));
         } 
         return expr;
     }
-    unique_ptr<Expr>factor(){
-        unique_ptr<Expr>expr=unary();
-        while(match(SLASH)  || match(STAR)){
-            Token op=previous();
+
+    unique_ptr<Expr> factor() {
+        unique_ptr<Expr> expr = unary();
+        while (match(SLASH) || match(STAR)) {
+            Token op = previous();
             unique_ptr<Expr> right = unary();
-            // 3. Package the left, operator, and right into a Binary box.
-            // Then make THAT box the new 'left' side in case the loop continues!
             expr = make_unique<Binary>(std::move(expr), op, std::move(right));
         }
         return expr;
     }
-    unique_ptr<Expr>unary(){
-        if(match(BANG)  || match(MINUS)){
-            Token op=previous();
-            unique_ptr<Expr>right=unary();
-            return make_unique<Unary>(op,move(right));
+
+    unique_ptr<Expr> unary() {
+        if (match(BANG) || match(MINUS)) {
+            Token op = previous();
+            unique_ptr<Expr> right = unary();
+            return make_unique<Unary>(op, move(right));
         }
         return primary();
     }
-    // NEW: primary() handles literals and parentheses
+
     unique_ptr<Expr> primary() {
-        if (match(FALSE)) return make_unique<Literal>(LoxValue(false),"false");
-        if (match(TRUE))  return make_unique<Literal>(LoxValue(true),"true");
-        if (match(NIL))   return make_unique<Literal>(LoxValue(),"nil");
+        if (match(FALSE)) return make_unique<Literal>(LoxValue(false), "false");
+        if (match(TRUE))  return make_unique<Literal>(LoxValue(true), "true");
+        if (match(NIL))   return make_unique<Literal>(LoxValue(), "nil");
         
-        if (match(NUMBER)){
-            double val=stod(previous().literal);
-            return make_unique<Literal>(LoxValue(val),previous().literal); 
+        if (match(NUMBER)) {
+            double val = stod(previous().literal);
+            return make_unique<Literal>(LoxValue(val), previous().literal); 
         }
         
-        // Added support for STRING literals
-        if (match(STRING)) return make_unique<Literal>(LoxValue(previous().literal),previous().literal);
+        if (match(STRING)) return make_unique<Literal>(LoxValue(previous().literal), previous().literal);
 
-        // Parsing Parentheses (Grouping)
         if (match(LEFT_PAREN)) {
-            // Recursively parse the expression inside the parentheses
             unique_ptr<Expr> expr = expression();
-        
             match(RIGHT_PAREN); 
-            
             return make_unique<Grouping>(std::move(expr));
         }
         
         has_error = true;
         std::cerr << "[line " << peek().line << "] Error at '" << peek().lexeme 
                   << "': Expect expression." << std::endl;
-        
         return nullptr;
     }
 
 public:
     Parser(const vector<Token>& tokens) : tokens(tokens) {}
 
-    unique_ptr<Expr> parse() {
-        // Entry point for parsing
+    // Used for the "run" command
+    vector<unique_ptr<Stmt>> parseStatements() {
+        vector<unique_ptr<Stmt>> statements;
+        while (!isAtEnd()) {
+            statements.push_back(statement());
+        }
+        return statements;
+    }
+
+    // Used for the "parse" and "evaluate" commands
+    unique_ptr<Expr> parseExpression() {
         return expression();
     }
+
     bool hasError() const {
         return has_error;
     }
 };
+
 // ==========================================
 // MAIN EXECUTION
 // ==========================================
 int main(int argc, char *argv[]) {
     std::cout << std::unitbuf;
     std::cerr << std::unitbuf;
-
-    std::cerr << "Logs from your program will appear here!" << std::endl;
 
     if (argc < 3) {
         std::cerr << "Usage: ./your_program <command> <filename>" << std::endl;
@@ -585,47 +623,58 @@ int main(int argc, char *argv[]) {
         scanner.scanTokens();
         scanner.printTokens();
 
-        if (scanner.hasError()) {
-            return 65;
-        }
+        if (scanner.hasError()) return 65;
     } 
     else if (command == "parse") {
-        // 1. Scan the tokens first
         Scanner scanner(file_contents);
         scanner.scanTokens();
         if (scanner.hasError()) return 65;
 
-        // 2. Pass the tokens to the Parser
         Parser parser(scanner.getTokens());
-        unique_ptr<Expr> expression = parser.parse();
+        unique_ptr<Expr> expression = parser.parseExpression(); // Updated method call
         
         if (parser.hasError()) return 65;
-        // 3. Print the AST
+        
         if (expression != nullptr) {
             std::cout << expression->print() << std::endl;
         }
     }
     else if (command == "evaluate") {
-        // 1. Scan
         Scanner scanner(file_contents);
         scanner.scanTokens();
         if (scanner.hasError()) return 65;
 
-        // 2. Parse
         Parser parser(scanner.getTokens());
-        unique_ptr<Expr> expression = parser.parse();
+        unique_ptr<Expr> expression = parser.parseExpression(); // Updated method call
         if (parser.hasError()) return 65;
 
-        // 3. Evaluate and Print
         if (expression != nullptr) {
             try {
                 LoxValue result = expression->evaluate();
                 std::cout << result.toString() << std::endl;
             } catch (const RuntimeError& error) {
-                // Print error message and line number to stderr
                 std::cerr << error.what() << "\n[line " << error.token.line << "]" << std::endl;
-                return 70; // Exit code for runtime errors
+                return 70; 
             }
+        }
+    }
+    else if (command == "run") {
+        Scanner scanner(file_contents);
+        scanner.scanTokens();
+        if (scanner.hasError()) return 65;
+
+        Parser parser(scanner.getTokens());
+        vector<unique_ptr<Stmt>> statements = parser.parseStatements(); // Parse list of statements
+        
+        if (parser.hasError()) return 65;
+
+        try {
+            for (const auto& stmt : statements) {
+                if (stmt) stmt->execute(); // Execute each statement sequentially
+            }
+        } catch (const RuntimeError& error) {
+            std::cerr << error.what() << "\n[line " << error.token.line << "]" << std::endl;
+            return 70;
         }
     }
     else {
