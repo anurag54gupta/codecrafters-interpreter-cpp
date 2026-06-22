@@ -311,16 +311,28 @@ class LoxValue {
 class Environment {
     unordered_map<string, LoxValue> values;
 public:
+    // Updated: Support for lexical scopes
+    Environment* enclosing;
+
+    Environment() : enclosing(nullptr) {}
+    Environment(Environment* enclosing) : enclosing(enclosing) {}
+
     void define(const string& name, LoxValue value) {
         values[name] = value;
     }
 
-    // New: Handle variable reassignment
     void assign(const Token& name, LoxValue value) {
         if (values.find(name.lexeme) != values.end()) {
             values[name.lexeme] = value;
             return;
         }
+        
+        // Check outer scope
+        if (enclosing != nullptr) {
+            enclosing->assign(name, value);
+            return;
+        }
+        
         throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.");
     }
 
@@ -328,6 +340,12 @@ public:
         if (values.find(name.lexeme) != values.end()) {
             return values[name.lexeme];
         }
+        
+        // Check outer scope
+        if (enclosing != nullptr) {
+            return enclosing->get(name);
+        }
+        
         throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.");
     }
 };
@@ -340,7 +358,7 @@ public:
 };
 
 class Variable : public Expr {
-public: // Made public for Assign node to access the token
+public: 
     Token name;
     Variable(Token name) : name(name) {}
     
@@ -351,7 +369,6 @@ public: // Made public for Assign node to access the token
     }
 };
 
-// New: Assignment Node
 class Assign : public Expr {
     Token name;
     unique_ptr<Expr> value;
@@ -483,6 +500,20 @@ public:
     virtual void execute(Environment& env) const = 0; 
 };
 
+// New: Block AST Node
+class Block : public Stmt {
+    vector<unique_ptr<Stmt>> statements;
+public:
+    Block(vector<unique_ptr<Stmt>> statements) : statements(move(statements)) {}
+    
+    void execute(Environment& env) const override {
+        Environment local_env(&env); // Create new scope pointing to parent
+        for (const auto& stmt : statements) {
+            if (stmt) stmt->execute(local_env);
+        }
+    } // local_env automatically destroyed here safely via stack unwinding
+};
+
 class VarStmt : public Stmt {
     Token name;
     unique_ptr<Expr> initializer;
@@ -549,17 +580,37 @@ private:
         return false;
     }
 
+    // Updated: Better error reporting formatting for EOF to match Test Case 4
     Token consume(TokenType type, string message) {
         if (check(type)) return advance();
         has_error = true;
-        std::cerr << "[line " << peek().line << "] Error at '" << peek().lexeme << "': " << message << std::endl;
+        
+        if (peek().type == END_OF_FILE) {
+            std::cerr << "[line " << peek().line << "] Error at end: " << message << std::endl;
+        } else {
+            std::cerr << "[line " << peek().line << "] Error at '" << peek().lexeme << "': " << message << std::endl;
+        }
+        
         return peek();
     }
 
     // --- Statement Parsing ---
     unique_ptr<Stmt> statement() {
+        if (match(LEFT_BRACE)) return make_unique<Block>(block()); // New: Route { to block
         if (match(PRINT)) return printStatement();
         return expressionStatement();
+    }
+
+    // New: Block parsing loop
+    vector<unique_ptr<Stmt>> block() {
+        vector<unique_ptr<Stmt>> statements;
+
+        while (!check(RIGHT_BRACE) && !isAtEnd()) {
+            statements.push_back(declaration());
+        }
+
+        consume(RIGHT_BRACE, "Expect '}' after block.");
+        return statements;
     }
 
     unique_ptr<Stmt> printStatement() {
@@ -575,21 +626,17 @@ private:
     }
 
     // --- Expression Parsing ---
-    
-    // Updated: Now routes to assignment instead of equality
     unique_ptr<Expr> expression() {
         return assignment();
     }
 
-    // New: Parses assignments (e.g. a = b = 1) right-associatively
     unique_ptr<Expr> assignment() {
         unique_ptr<Expr> expr = equality();
 
         if (match(EQUAL)) {
             Token equals = previous();
-            unique_ptr<Expr> value = assignment(); // Recursion for right-associativity
+            unique_ptr<Expr> value = assignment(); 
 
-            // Ensure the left side is a valid target (a Variable node)
             Variable* varExpr = dynamic_cast<Variable*>(expr.get());
             if (varExpr) {
                 Token name = varExpr->name;
@@ -683,7 +730,6 @@ private:
 public:
     Parser(const vector<Token>& tokens) : tokens(tokens) {}
 
-    // Used for the "run" command
     vector<unique_ptr<Stmt>> parseStatements() {
         vector<unique_ptr<Stmt>> statements;
         while (!isAtEnd()) {
