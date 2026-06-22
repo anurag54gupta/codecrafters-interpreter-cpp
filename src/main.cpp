@@ -500,7 +500,25 @@ public:
     virtual void execute(Environment& env) const = 0; 
 };
 
-// New: Block AST Node
+class IfStmt : public Stmt{
+    unique_ptr<Expr> condition;
+    unique_ptr<Stmt> thenBranch;
+    unique_ptr<Stmt> elseBranch;
+public:
+    IfStmt(unique_ptr<Expr>condition,unique_ptr<Stmt> thenBranch, unique_ptr<Stmt> elseBranch)
+    :condition(move(condition)), thenBranch(move(thenBranch)), elseBranch(move(elseBranch)) {}
+
+    void execute(Environment&env) const override{
+        if(condition->evaluate(env).isTruthy()){
+            thenBranch->execute(env);
+        }
+        else if (elseBranch != nullptr) {
+            elseBranch->execute(env);
+        }
+    }
+};
+
+
 class Block : public Stmt {
     vector<unique_ptr<Stmt>> statements;
 public:
@@ -596,11 +614,25 @@ private:
 
     // --- Statement Parsing ---
     unique_ptr<Stmt> statement() {
+        if(match(IF)) return ifStatement();
         if (match(LEFT_BRACE)) return make_unique<Block>(block()); // New: Route { to block
         if (match(PRINT)) return printStatement();
         return expressionStatement();
     }
 
+    unique_ptr<Stmt> ifStatement() {
+        consume(LEFT_PAREN, "Expect '(' after 'if'.");
+        unique_ptr<Expr> condition = expression();
+        consume(RIGHT_PAREN, "Expect ')' after if condition.");
+
+        unique_ptr<Stmt> thenBranch = statement();
+        unique_ptr<Stmt> elseBranch = nullptr;
+        if (match(ELSE)) {
+            elseBranch = statement();
+        }
+
+        return make_unique<IfStmt>(move(condition), move(thenBranch), move(elseBranch));
+    }
     // New: Block parsing loop
     vector<unique_ptr<Stmt>> block() {
         vector<unique_ptr<Stmt>> statements;
