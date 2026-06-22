@@ -315,6 +315,15 @@ public:
         values[name] = value;
     }
 
+    // New: Handle variable reassignment
+    void assign(const Token& name, LoxValue value) {
+        if (values.find(name.lexeme) != values.end()) {
+            values[name.lexeme] = value;
+            return;
+        }
+        throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.");
+    }
+
     LoxValue get(const Token& name) {
         if (values.find(name.lexeme) != values.end()) {
             return values[name.lexeme];
@@ -327,12 +336,12 @@ class Expr {
 public:
     virtual ~Expr() = default;
     virtual string print() const = 0; 
-    virtual LoxValue evaluate(Environment& env) const = 0; // Updated
+    virtual LoxValue evaluate(Environment& env) const = 0; 
 };
 
 class Variable : public Expr {
+public: // Made public for Assign node to access the token
     Token name;
-public:
     Variable(Token name) : name(name) {}
     
     string print() const override { return name.lexeme; }
@@ -342,13 +351,31 @@ public:
     }
 };
 
+// New: Assignment Node
+class Assign : public Expr {
+    Token name;
+    unique_ptr<Expr> value;
+public:
+    Assign(Token name, unique_ptr<Expr> value) : name(name), value(move(value)) {}
+
+    string print() const override {
+        return "(assign " + name.lexeme + " " + value->print() + ")";
+    }
+
+    LoxValue evaluate(Environment& env) const override {
+        LoxValue evaluated_val = value->evaluate(env);
+        env.assign(name, evaluated_val);
+        return evaluated_val;
+    }
+};
+
 class Literal : public Expr {
     LoxValue value;
     string printStr;
 public:
     Literal(LoxValue val, string printStr) : value(val), printStr(printStr) {}
     string print() const override { return printStr; }
-    LoxValue evaluate(Environment& env) const override { return value; } // Updated
+    LoxValue evaluate(Environment& env) const override { return value; } 
 };
 
 class Grouping : public Expr {
@@ -356,7 +383,7 @@ class Grouping : public Expr {
 public:
     Grouping(unique_ptr<Expr>expr):expression(move(expr)){}
     string print() const override { return "(group " + expression->print() + ")"; }
-    LoxValue evaluate(Environment& env) const override { return expression->evaluate(env); } // Updated
+    LoxValue evaluate(Environment& env) const override { return expression->evaluate(env); } 
 };
 
 class Unary : public Expr {
@@ -369,7 +396,7 @@ public:
         return "(" + op.lexeme + " " + right->print() + ")";
     }  
     
-    LoxValue evaluate(Environment& env) const override { // Updated
+    LoxValue evaluate(Environment& env) const override { 
         LoxValue right_val=right->evaluate(env);
         switch(op.type) {
             case BANG:
@@ -403,7 +430,7 @@ public:
         return "(" + op.lexeme + " " + left->print() + " " + right->print() + ")";
     }
 
-    LoxValue evaluate(Environment& env) const override { // Updated
+    LoxValue evaluate(Environment& env) const override { 
         LoxValue left_val = left->evaluate(env);
         LoxValue right_val = right->evaluate(env);
 
@@ -453,7 +480,7 @@ public:
 class Stmt {
 public:
     virtual ~Stmt() = default;
-    virtual void execute(Environment& env) const = 0; // Updated
+    virtual void execute(Environment& env) const = 0; 
 };
 
 class VarStmt : public Stmt {
@@ -464,7 +491,7 @@ public:
         : name(name), initializer(move(initializer)) {}
     
     void execute(Environment& env) const override {
-        LoxValue value; // Defaults to NIL type
+        LoxValue value; 
         if (initializer != nullptr) {
             value = initializer->evaluate(env);
         }
@@ -476,7 +503,7 @@ class PrintStmt : public Stmt {
     unique_ptr<Expr> expression;
 public:
     PrintStmt(unique_ptr<Expr> expr) : expression(move(expr)) {}
-    void execute(Environment& env) const override { // Updated
+    void execute(Environment& env) const override { 
         LoxValue value = expression->evaluate(env);
         cout << value.toString() << endl;
     }
@@ -486,8 +513,8 @@ class ExpressionStmt : public Stmt {
     unique_ptr<Expr> expression;
 public:
     ExpressionStmt(unique_ptr<Expr> expr) : expression(move(expr)) {}
-    void execute(Environment& env) const override { // Updated
-        expression->evaluate(env); // Evaluate it for side effects and discard the result
+    void execute(Environment& env) const override { 
+        expression->evaluate(env); 
     }
 };
 
@@ -548,8 +575,32 @@ private:
     }
 
     // --- Expression Parsing ---
+    
+    // Updated: Now routes to assignment instead of equality
     unique_ptr<Expr> expression() {
-        return equality();
+        return assignment();
+    }
+
+    // New: Parses assignments (e.g. a = b = 1) right-associatively
+    unique_ptr<Expr> assignment() {
+        unique_ptr<Expr> expr = equality();
+
+        if (match(EQUAL)) {
+            Token equals = previous();
+            unique_ptr<Expr> value = assignment(); // Recursion for right-associativity
+
+            // Ensure the left side is a valid target (a Variable node)
+            Variable* varExpr = dynamic_cast<Variable*>(expr.get());
+            if (varExpr) {
+                Token name = varExpr->name;
+                return make_unique<Assign>(name, move(value));
+            }
+
+            has_error = true;
+            std::cerr << "[line " << equals.line << "] Error at '=': Invalid assignment target." << std::endl;
+        }
+
+        return expr;
     }
 
     unique_ptr<Expr> equality() {
@@ -613,7 +664,7 @@ private:
         
         if (match(STRING)) return make_unique<Literal>(LoxValue(previous().literal), previous().literal);
 
-        if (match(IDENTIFIER)) { // Added: Parse variable expressions
+        if (match(IDENTIFIER)) { 
             return make_unique<Variable>(previous());
         }
 
@@ -657,7 +708,7 @@ public:
         consume(SEMICOLON, "Expect ';' after variable declaration.");
         return make_unique<VarStmt>(name, move(initializer));
     }
-    // Used for the "parse" and "evaluate" commands
+    
     unique_ptr<Expr> parseExpression() {
         return expression();
     }
@@ -713,9 +764,9 @@ int main(int argc, char *argv[]) {
         if (parser.hasError()) return 65;
 
         if (expression != nullptr) {
-            Environment dummy_env; // Added: evaluate requires an environment
+            Environment dummy_env; 
             try {
-                LoxValue result = expression->evaluate(dummy_env); // Pass the environment
+                LoxValue result = expression->evaluate(dummy_env); 
                 std::cout << result.toString() << std::endl;
             } catch (const RuntimeError& error) {
                 std::cerr << error.what() << "\n[line " << error.token.line << "]" << std::endl;
@@ -733,10 +784,10 @@ int main(int argc, char *argv[]) {
         
         if (parser.hasError()) return 65;
 
-        Environment global_env; // Added: Create global state here
+        Environment global_env; 
         try {
             for (const auto& stmt : statements) {
-                if (stmt) stmt->execute(global_env); // Pass the environment here
+                if (stmt) stmt->execute(global_env); 
             }
         } catch (const RuntimeError& error) {
             std::cerr << error.what() << "\n[line " << error.token.line << "]" << std::endl;
