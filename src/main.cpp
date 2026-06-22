@@ -619,7 +619,7 @@ private:
 
         if (match(LEFT_PAREN)) {
             unique_ptr<Expr> expr = expression();
-            match(RIGHT_PAREN); 
+            consume(RIGHT_PAREN, "Expect ')' after expression."); 
             return make_unique<Grouping>(std::move(expr));
         }
         
