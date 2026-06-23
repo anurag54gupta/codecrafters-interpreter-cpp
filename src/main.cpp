@@ -441,7 +441,7 @@ class Binary : public Expr {
     }
 public:
     Binary(unique_ptr<Expr> left, Token op, unique_ptr<Expr> right) :
-    left(std::move(left)), op(op), right(std::move(right)) {}
+    left(move(left)), op(op), right(move(right)) {}
 
     string print() const override {
         return "(" + op.lexeme + " " + left->print() + " " + right->print() + ")";
@@ -491,6 +491,29 @@ public:
     }
 };
 
+class Logical : public Expr{
+    unique_ptr<Expr>left;
+    Token op;
+    unique_ptr<Expr>right;
+public:
+    Logical(unique_ptr<Expr> left, Token op, unique_ptr<Expr> right) :
+    left(move(left)), op(op), right(move(right)) {}
+
+    string print() const override {
+        return "(" + op.lexeme + " " + left->print() + " " + right->print() + ")";
+    }
+
+    LoxValue evaluate(Environment&env) const override{
+
+        LoxValue left_val = left->evaluate(env);
+        if (op.type == OR) {
+            if (left_val.isTruthy()) return left_val;
+        }
+    
+        return right->evaluate(env);
+
+    }
+};
 // ==========================================
 // STATEMENTS
 // ==========================================
@@ -663,7 +686,7 @@ private:
     }
 
     unique_ptr<Expr> assignment() {
-        unique_ptr<Expr> expr = equality();
+        unique_ptr<Expr> expr = or_expr();
 
         if (match(EQUAL)) {
             Token equals = previous();
@@ -679,6 +702,17 @@ private:
             std::cerr << "[line " << equals.line << "] Error at '=': Invalid assignment target." << std::endl;
         }
 
+        return expr;
+    }
+
+    unique_ptr<Expr>or_expr(){
+        unique_ptr<Expr>expr = equality();
+        
+        while (match(OR)) {
+            Token op = previous();
+            unique_ptr<Expr> right = equality();
+            expr = make_unique<Logical>(move(expr), op, move(right));
+        }
         return expr;
     }
 
