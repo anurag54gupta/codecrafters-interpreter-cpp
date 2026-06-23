@@ -509,6 +509,11 @@ public:
         if (op.type == OR) {
             if (left_val.isTruthy()) return left_val;
         }
+        if(op.type==AND){
+            if(!left_val.isTruthy()){
+                return left_val;
+            }
+        }
     
         return right->evaluate(env);
 
@@ -706,8 +711,8 @@ private:
     }
 
     unique_ptr<Expr>or_expr(){
-        unique_ptr<Expr>expr = equality();
-        
+        unique_ptr<Expr>expr = and_expr();
+
         while (match(OR)) {
             Token op = previous();
             unique_ptr<Expr> right = equality();
@@ -715,7 +720,16 @@ private:
         }
         return expr;
     }
+    unique_ptr<Expr>and_expr(){
+        unique_ptr<Expr>expr = equality();
 
+        while (match(AND)) { // 2. Loop to chain multiple ANDs
+            Token op = previous();
+            unique_ptr<Expr> right = equality(); // 3. Parse the right side
+            expr = make_unique<Logical>(move(expr), op, move(right));
+        }
+        return expr;
+    }
     unique_ptr<Expr> equality() {
         unique_ptr<Expr> expr = comparison();
         while (match(BANG_EQUAL) || match(EQUAL_EQUAL)) {
