@@ -546,6 +546,21 @@ public:
     }
 };
 
+class WhileStmt : public Stmt {
+    unique_ptr<Expr> condition;
+    unique_ptr<Stmt> body;
+
+public:
+    WhileStmt(unique_ptr<Expr> condition, unique_ptr<Stmt> body)
+        : condition(move(condition)), body(move(body)) {}
+
+    void execute(Environment& env) const override {
+        // The magic happens here: native C++ while loop drives the Lox while loop
+        while (condition->evaluate(env).isTruthy()) {
+            body->execute(env);
+        }
+    }
+};
 
 class Block : public Stmt {
     vector<unique_ptr<Stmt>> statements;
@@ -643,6 +658,7 @@ private:
     // --- Statement Parsing ---
     unique_ptr<Stmt> statement() {
         if(match(IF)) return ifStatement();
+        if (match(WHILE)) return whileStatement();
         if (match(LEFT_BRACE)) return make_unique<Block>(block()); // New: Route { to block
         if (match(PRINT)) return printStatement();
         return expressionStatement();
@@ -660,6 +676,16 @@ private:
         }
 
         return make_unique<IfStmt>(move(condition), move(thenBranch), move(elseBranch));
+    }
+
+    unique_ptr<Stmt> whileStatement() {
+        consume(LEFT_PAREN, "Expect '(' after 'while'.");
+        unique_ptr<Expr> condition = expression();
+        consume(RIGHT_PAREN, "Expect ')' after condition.");
+        
+        unique_ptr<Stmt> body = statement();
+        
+        return make_unique<WhileStmt>(move(condition), move(body));
     }
     // New: Block parsing loop
     vector<unique_ptr<Stmt>> block() {
