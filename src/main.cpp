@@ -311,7 +311,6 @@ class LoxValue {
 class Environment {
     unordered_map<string, LoxValue> values;
 public:
-    // Updated: Support for lexical scopes
     Environment* enclosing;
 
     Environment() : enclosing(nullptr) {}
@@ -327,7 +326,6 @@ public:
             return;
         }
         
-        // Check outer scope
         if (enclosing != nullptr) {
             enclosing->assign(name, value);
             return;
@@ -341,7 +339,6 @@ public:
             return values[name.lexeme];
         }
         
-        // Check outer scope
         if (enclosing != nullptr) {
             return enclosing->get(name);
         }
@@ -504,7 +501,6 @@ public:
     }
 
     LoxValue evaluate(Environment&env) const override{
-
         LoxValue left_val = left->evaluate(env);
         if (op.type == OR) {
             if (left_val.isTruthy()) return left_val;
@@ -514,11 +510,10 @@ public:
                 return left_val;
             }
         }
-    
         return right->evaluate(env);
-
     }
 };
+
 // ==========================================
 // STATEMENTS
 // ==========================================
@@ -555,7 +550,6 @@ public:
         : condition(move(condition)), body(move(body)) {}
 
     void execute(Environment& env) const override {
-        // The magic happens here: native C++ while loop drives the Lox while loop
         while (condition->evaluate(env).isTruthy()) {
             body->execute(env);
         }
@@ -568,11 +562,11 @@ public:
     Block(vector<unique_ptr<Stmt>> statements) : statements(move(statements)) {}
     
     void execute(Environment& env) const override {
-        Environment local_env(&env); // Create new scope pointing to parent
+        Environment local_env(&env); 
         for (const auto& stmt : statements) {
             if (stmt) stmt->execute(local_env);
         }
-    } // local_env automatically destroyed here safely via stack unwinding
+    } 
 };
 
 class VarStmt : public Stmt {
@@ -613,6 +607,12 @@ public:
 // ==========================================
 // PARSER
 // ==========================================
+
+class ParseError : public std::runtime_error {
+public:
+    ParseError() : std::runtime_error("Parse error") {}
+};
+
 class Parser {
 private:
     vector<Token> tokens;
@@ -641,18 +641,44 @@ private:
         return false;
     }
 
-    // Updated: Better error reporting formatting for EOF to match Test Case 4
+    ParseError error(Token token, string message) {
+        has_error = true;
+        if (token.type == END_OF_FILE) {
+            std::cerr << "[line " << token.line << "] Error at end: " << message << std::endl;
+        } else {
+            std::cerr << "[line " << token.line << "] Error at '" << token.lexeme << "': " << message << std::endl;
+        }
+        return ParseError();
+    }
+
     Token consume(TokenType type, string message) {
         if (check(type)) return advance();
-        has_error = true;
-        
-        if (peek().type == END_OF_FILE) {
-            std::cerr << "[line " << peek().line << "] Error at end: " << message << std::endl;
-        } else {
-            std::cerr << "[line " << peek().line << "] Error at '" << peek().lexeme << "': " << message << std::endl;
+        throw error(peek(), message); 
+    }
+
+    // --- Error Recovery ---
+    void synchronize() {
+        advance();
+
+        while (!isAtEnd()) {
+            if (previous().type == SEMICOLON) return;
+
+            switch (peek().type) {
+                case CLASS:
+                case FUN:
+                case VAR:
+                case FOR:
+                case IF:
+                case WHILE:
+                case PRINT:
+                case RETURN:
+                    return;
+                default:
+                    break; // Keep advancing until we find a statement boundary
+            }
+
+            advance();
         }
-        
-        return peek();
     }
 
     // --- Statement Parsing ---
@@ -660,7 +686,7 @@ private:
         if (match(FOR)) return forStatement();
         if(match(IF)) return ifStatement();
         if (match(WHILE)) return whileStatement();
-        if (match(LEFT_BRACE)) return make_unique<Block>(block()); // New: Route { to block
+        if (match(LEFT_BRACE)) return make_unique<Block>(block());
         if (match(PRINT)) return printStatement();
         return expressionStatement();
     }
@@ -703,7 +729,6 @@ private:
         }
         consume(RIGHT_PAREN, "Expect ')' after for clauses.");
 
-
         unique_ptr<Stmt> body = statement();
 
         if (increment != nullptr) {
@@ -713,12 +738,10 @@ private:
             body = make_unique<Block>(move(stmts));
         }
 
-       
         if (condition == nullptr) {
             condition = make_unique<Literal>(LoxValue(true), "true");
         }
         body = make_unique<WhileStmt>(move(condition), move(body));
-
         
         if (initializer != nullptr) {
             vector<unique_ptr<Stmt>> stmts;
@@ -739,7 +762,7 @@ private:
         
         return make_unique<WhileStmt>(move(condition), move(body));
     }
-    // New: Block parsing loop
+
     vector<unique_ptr<Stmt>> block() {
         vector<unique_ptr<Stmt>> statements;
 
@@ -793,21 +816,23 @@ private:
 
         while (match(OR)) {
             Token op = previous();
-            unique_ptr<Expr> right = equality();
+            unique_ptr<Expr> right = and_expr();
             expr = make_unique<Logical>(move(expr), op, move(right));
         }
         return expr;
     }
+
     unique_ptr<Expr>and_expr(){
         unique_ptr<Expr>expr = equality();
 
-        while (match(AND)) { // 2. Loop to chain multiple ANDs
+        while (match(AND)) { 
             Token op = previous();
-            unique_ptr<Expr> right = equality(); // 3. Parse the right side
+            unique_ptr<Expr> right = equality(); 
             expr = make_unique<Logical>(move(expr), op, move(right));
         }
         return expr;
     }
+
     unique_ptr<Expr> equality() {
         unique_ptr<Expr> expr = comparison();
         while (match(BANG_EQUAL) || match(EQUAL_EQUAL)) {
@@ -879,10 +904,8 @@ private:
             return make_unique<Grouping>(std::move(expr));
         }
         
-        has_error = true;
-        std::cerr << "[line " << peek().line << "] Error at '" << peek().lexeme 
-                  << "': Expect expression." << std::endl;
-        return nullptr;
+        // NEW: Throw an error instead of returning nullptr
+        throw error(peek(), "Expect expression.");
     }
 
 public:
@@ -891,14 +914,24 @@ public:
     vector<unique_ptr<Stmt>> parseStatements() {
         vector<unique_ptr<Stmt>> statements;
         while (!isAtEnd()) {
-            statements.push_back(declaration());
+            unique_ptr<Stmt> stmt = declaration();
+            // NEW: Only add the statement if it is not null (avoids execution crashes on bad syntax)
+            if (stmt != nullptr) {
+                statements.push_back(move(stmt));
+            }
         }
         return statements;
     }
 
     unique_ptr<Stmt> declaration() {
-        if (match(VAR)) return varDeclaration();
-        return statement();
+        // NEW: Try-catch block wraps declarations to catch deep parser panics
+        try {
+            if (match(VAR)) return varDeclaration();
+            return statement();
+        } catch (ParseError& e) {
+            synchronize(); // Escape the deep recursion and realign the parser
+            return nullptr;
+        }
     }
 
     unique_ptr<Stmt> varDeclaration() {
@@ -914,7 +947,11 @@ public:
     }
     
     unique_ptr<Expr> parseExpression() {
-        return expression();
+        try {
+            return expression();
+        } catch (ParseError& e) {
+            return nullptr;
+        }
     }
 
     bool hasError() const {
