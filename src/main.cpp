@@ -657,6 +657,7 @@ private:
 
     // --- Statement Parsing ---
     unique_ptr<Stmt> statement() {
+        if (match(FOR)) return forStatement();
         if(match(IF)) return ifStatement();
         if (match(WHILE)) return whileStatement();
         if (match(LEFT_BRACE)) return make_unique<Block>(block()); // New: Route { to block
@@ -676,6 +677,57 @@ private:
         }
 
         return make_unique<IfStmt>(move(condition), move(thenBranch), move(elseBranch));
+    }
+
+    unique_ptr<Stmt> forStatement() {
+        consume(LEFT_PAREN, "Expect '(' after 'for'.");
+
+        unique_ptr<Stmt> initializer;
+        if (match(SEMICOLON)) {
+            initializer = nullptr;
+        } else if (match(VAR)) {
+            initializer = varDeclaration();
+        } else {
+            initializer = expressionStatement();
+        }
+
+        unique_ptr<Expr> condition = nullptr;
+        if (!check(SEMICOLON)) {
+            condition = expression();
+        }
+        consume(SEMICOLON, "Expect ';' after loop condition.");
+
+        unique_ptr<Expr> increment = nullptr;
+        if (!check(RIGHT_PAREN)) {
+            increment = expression();
+        }
+        consume(RIGHT_PAREN, "Expect ')' after for clauses.");
+
+
+        unique_ptr<Stmt> body = statement();
+
+        if (increment != nullptr) {
+            vector<unique_ptr<Stmt>> stmts;
+            stmts.push_back(move(body));
+            stmts.push_back(make_unique<ExpressionStmt>(move(increment)));
+            body = make_unique<Block>(move(stmts));
+        }
+
+       
+        if (condition == nullptr) {
+            condition = make_unique<Literal>(LoxValue(true), "true");
+        }
+        body = make_unique<WhileStmt>(move(condition), move(body));
+
+        
+        if (initializer != nullptr) {
+            vector<unique_ptr<Stmt>> stmts;
+            stmts.push_back(move(initializer));
+            stmts.push_back(move(body));
+            body = make_unique<Block>(move(stmts));
+        }
+
+        return body; 
     }
 
     unique_ptr<Stmt> whileStatement() {
