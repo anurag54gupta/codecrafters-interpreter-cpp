@@ -7,6 +7,8 @@
 #include <unordered_map>
 #include <memory>
 #include <stdexcept>
+#include <chrono>
+
 using namespace std;
 
 std::string read_file_contents(const std::string& filename);
@@ -17,10 +19,8 @@ enum TokenType {
     COMMA, DOT, MINUS, PLUS, SEMICOLON, SLASH, STAR,
 
     // One or two character tokens.
-    BANG, BANG_EQUAL,
-    EQUAL, EQUAL_EQUAL,
-    GREATER, GREATER_EQUAL,
-    LESS, LESS_EQUAL,
+    BANG, BANG_EQUAL, EQUAL, EQUAL_EQUAL,
+    GREATER, GREATER_EQUAL, LESS, LESS_EQUAL,
 
     // Literals.
     IDENTIFIER, STRING, NUMBER,
@@ -88,14 +88,9 @@ private:
     
     unordered_map<string, TokenType> keywords;
 
-    bool isAtEnd() {
-        return current >= source.length();
-    }
-
-    char advance() {
-        return source[current++];
-    }
-
+    bool isAtEnd() { return current >= source.length(); }
+    char advance() { return source[current++]; }
+    
     bool match(char expected) {
         if (isAtEnd() || source[current] != expected) return false;
         current++;
@@ -122,13 +117,11 @@ private:
             if (peek() == '\n') line++;
             advance();
         }
-
         if (isAtEnd()) {
             cerr << "[line " << line << "] Error: Unterminated string." << endl;
             had_error = true;
             return;
         }
-
         advance(); 
         string value = source.substr(start + 1, current - start - 2);
         addToken(STRING, value);
@@ -136,14 +129,11 @@ private:
 
     void numberLiteral() {
         while (isdigit(peek())) advance();
-
         if (peek() == '.' && isdigit(peekNext())) {
             advance(); 
             while (isdigit(peek())) advance();
         }
-
         string value = source.substr(start, current - start);
-        
         string literal = value;
         bool isdecimal = (literal.find('.') != string::npos);
         if(!isdecimal) {
@@ -152,27 +142,22 @@ private:
             while (literal.back() == '0') literal.pop_back();
             if (literal.back() == '.') literal.push_back('0');
         }
-        
         addToken(NUMBER, literal);
     }
 
     void identifierLiteral() {
         while (isalnum(peek()) || peek() == '_') advance();
-
         string text = source.substr(start, current - start);
         TokenType type = IDENTIFIER;
-        
         if (keywords.find(text) != keywords.end()) {
             type = keywords[text];
         }
-        
         addToken(type);
     }
 
 public:
     Scanner(string source_code) {
         source = source_code;
-        
         keywords["and"] = AND;       keywords["class"] = CLASS;
         keywords["else"] = ELSE;     keywords["false"] = FALSE;
         keywords["for"] = FOR;       keywords["fun"] = FUN;
@@ -215,13 +200,8 @@ public:
                     addToken(SLASH);
                 }
                 break;
-            case ' ':
-            case '\r':
-            case '\t':
-                break; 
-            case '\n':
-                line++;
-                break;
+            case ' ': case '\r': case '\t': break; 
+            case '\n': line++; break;
             case '"': stringLiteral(); break;
             default:
                 if (isdigit(c)) {
@@ -237,18 +217,11 @@ public:
     }
 
     void printTokens() const {
-        for (const Token& token : tokens) {
-            token.print();
-        }
+        for (const Token& token : tokens) token.print();
     }
 
-    bool hasError() const {
-        return had_error;
-    }
-
-    const vector<Token>& getTokens() const {
-        return tokens;
-    }
+    bool hasError() const { return had_error; }
+    const vector<Token>& getTokens() const { return tokens; }
 };
 
 class RuntimeError : public std::runtime_error {
@@ -259,62 +232,83 @@ public:
 };
 
 // ==========================================
-// AST (Abstract Syntax Tree) NODES
+// CORE INTERPRETER TYPES
 // ==========================================
 
+class Environment;
+class LoxCallable;
+
 class LoxValue {
-    public:
-        enum type {NIL , BOOL ,NUMBER,STRING }type;
-        bool boolean_value=false;
-        double number_value=0.0;
-        string string_value="";
+public:
+    enum type { NIL, BOOL, NUMBER, STRING, CALLABLE } type;
+    bool boolean_value = false;
+    double number_value = 0.0;
+    string string_value = "";
+    shared_ptr<LoxCallable> callable = nullptr;
 
-        LoxValue() : type(NIL) {}
-        LoxValue(bool b) : type(BOOL), boolean_value(b) {}
-        LoxValue(double n) : type(NUMBER), number_value(n) {}
-        LoxValue(string s) : type(STRING), string_value(s) {}
+    LoxValue() : type(NIL) {}
+    LoxValue(bool b) : type(BOOL), boolean_value(b) {}
+    LoxValue(double n) : type(NUMBER), number_value(n) {}
+    LoxValue(string s) : type(STRING), string_value(s) {}
+    LoxValue(shared_ptr<LoxCallable> c) : type(CALLABLE), callable(c) {}
 
-        bool isTruthy() const{
-            if(type==NIL) return false;
-            if(type==BOOL) return boolean_value;
-            return true;
+    bool isTruthy() const {
+        if (type == NIL) return false;
+        if (type == BOOL) return boolean_value;
+        return true;
+    }
+
+    string toString() const; // Implemented below
+
+    bool isEqual(const LoxValue& other) const {
+        if (type != other.type) return false;
+        switch (type) {
+            case NIL:      return true;
+            case BOOL:     return boolean_value == other.boolean_value;
+            case NUMBER:   return number_value == other.number_value;
+            case STRING:   return string_value == other.string_value;
+            case CALLABLE: return callable == other.callable;
+            default:       return false;
         }
-
-        string toString() const {
-            if (type == NIL) return "nil";
-            if (type == BOOL) return boolean_value ? "true" : "false";
-            if (type == STRING) return string_value;
-            if (type == NUMBER){
-                 string str=to_string(number_value);
-                 str.erase(str.find_last_not_of('0') + 1, std::string::npos);
-            
-                if (str.back() == '.') {
-                    str.pop_back();
-                }
-                return str;
-            }
-            return "unknown";
-        }
-
-        bool isEqual(const LoxValue& other) const {
-            if (type != other.type) return false;
-            switch (type) {
-                case NIL:    return true;
-                case BOOL:   return boolean_value == other.boolean_value;
-                case NUMBER: return number_value == other.number_value;
-                case STRING: return string_value == other.string_value;
-                default:     return false;
-            }
-        }
+    }
 };
 
-class Environment {
+class ReturnException : public std::exception {
+public:
+    LoxValue value;
+    ReturnException(LoxValue value) : value(value) {}
+};
+
+class LoxCallable {
+public:
+    virtual ~LoxCallable() = default;
+    virtual int arity() const = 0;
+    virtual LoxValue call(shared_ptr<Environment> env, const vector<LoxValue>& arguments) = 0;
+    virtual string toString() const = 0;
+};
+
+// Moving toString implementation down so LoxCallable is defined
+string LoxValue::toString() const {
+    if (type == NIL) return "nil";
+    if (type == BOOL) return boolean_value ? "true" : "false";
+    if (type == STRING) return string_value;
+    if (type == NUMBER) {
+        string str = to_string(number_value);
+        str.erase(str.find_last_not_of('0') + 1, std::string::npos);
+        if (str.back() == '.') str.pop_back();
+        return str;
+    }
+    if (type == CALLABLE) return callable->toString();
+    return "unknown";
+}
+
+class Environment : public enable_shared_from_this<Environment> {
     unordered_map<string, LoxValue> values;
 public:
-    Environment* enclosing;
+    shared_ptr<Environment> enclosing;
 
     Environment() : enclosing(nullptr) {}
-    Environment(Environment* enclosing) : enclosing(enclosing) {}
+    Environment(shared_ptr<Environment> enclosing) : enclosing(enclosing) {}
 
     void define(const string& name, LoxValue value) {
         values[name] = value;
@@ -325,12 +319,10 @@ public:
             values[name.lexeme] = value;
             return;
         }
-        
         if (enclosing != nullptr) {
             enclosing->assign(name, value);
             return;
         }
-        
         throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.");
     }
 
@@ -338,32 +330,36 @@ public:
         if (values.find(name.lexeme) != values.end()) {
             return values[name.lexeme];
         }
-        
         if (enclosing != nullptr) {
             return enclosing->get(name);
         }
-        
         throw RuntimeError(name, "Undefined variable '" + name.lexeme + "'.");
     }
 };
+
+// ==========================================
+// AST (Abstract Syntax Tree) NODES
+// ==========================================
 
 class Expr {
 public:
     virtual ~Expr() = default;
     virtual string print() const = 0; 
-    virtual LoxValue evaluate(Environment& env) const = 0; 
+    virtual LoxValue evaluate(shared_ptr<Environment> env) const = 0; 
+};
+
+class Stmt {
+public:
+    virtual ~Stmt() = default;
+    virtual void execute(shared_ptr<Environment> env) const = 0; 
 };
 
 class Variable : public Expr {
 public: 
     Token name;
     Variable(Token name) : name(name) {}
-    
     string print() const override { return name.lexeme; }
-    
-    LoxValue evaluate(Environment& env) const override {
-        return env.get(name);
-    }
+    LoxValue evaluate(shared_ptr<Environment> env) const override { return env->get(name); }
 };
 
 class Assign : public Expr {
@@ -371,14 +367,10 @@ class Assign : public Expr {
     unique_ptr<Expr> value;
 public:
     Assign(Token name, unique_ptr<Expr> value) : name(name), value(move(value)) {}
-
-    string print() const override {
-        return "(assign " + name.lexeme + " " + value->print() + ")";
-    }
-
-    LoxValue evaluate(Environment& env) const override {
+    string print() const override { return "(assign " + name.lexeme + " " + value->print() + ")"; }
+    LoxValue evaluate(shared_ptr<Environment> env) const override {
         LoxValue evaluated_val = value->evaluate(env);
-        env.assign(name, evaluated_val);
+        env->assign(name, evaluated_val);
         return evaluated_val;
     }
 };
@@ -389,39 +381,31 @@ class Literal : public Expr {
 public:
     Literal(LoxValue val, string printStr) : value(val), printStr(printStr) {}
     string print() const override { return printStr; }
-    LoxValue evaluate(Environment& env) const override { return value; } 
+    LoxValue evaluate(shared_ptr<Environment> env) const override { return value; } 
 };
 
 class Grouping : public Expr {
-    unique_ptr<Expr>expression;
+    unique_ptr<Expr> expression;
 public:
-    Grouping(unique_ptr<Expr>expr):expression(move(expr)){}
+    Grouping(unique_ptr<Expr> expr) : expression(move(expr)) {}
     string print() const override { return "(group " + expression->print() + ")"; }
-    LoxValue evaluate(Environment& env) const override { return expression->evaluate(env); } 
+    LoxValue evaluate(shared_ptr<Environment> env) const override { return expression->evaluate(env); } 
 };
 
 class Unary : public Expr {
     Token op;
-    unique_ptr<Expr>right;
+    unique_ptr<Expr> right;
 public:
-    Unary(Token op,unique_ptr<Expr>right):op(op),right(move(right)){}
-    
-    string print() const override{
-        return "(" + op.lexeme + " " + right->print() + ")";
-    }  
-    
-    LoxValue evaluate(Environment& env) const override { 
-        LoxValue right_val=right->evaluate(env);
+    Unary(Token op, unique_ptr<Expr> right) : op(op), right(move(right)) {}
+    string print() const override { return "(" + op.lexeme + " " + right->print() + ")"; }  
+    LoxValue evaluate(shared_ptr<Environment> env) const override { 
+        LoxValue right_val = right->evaluate(env);
         switch(op.type) {
-            case BANG:
-                return LoxValue(!right_val.isTruthy());
+            case BANG: return LoxValue(!right_val.isTruthy());
             case MINUS:
-                if (right_val.type != LoxValue::NUMBER) {
-                    throw RuntimeError(op, "Operand must be a number.");
-                }
+                if (right_val.type != LoxValue::NUMBER) throw RuntimeError(op, "Operand must be a number.");
                 return LoxValue(-right_val.number_value);
-            default:
-                return LoxValue();
+            default: return LoxValue();
         }
      }
 };
@@ -437,14 +421,9 @@ class Binary : public Expr {
         }
     }
 public:
-    Binary(unique_ptr<Expr> left, Token op, unique_ptr<Expr> right) :
-    left(move(left)), op(op), right(move(right)) {}
-
-    string print() const override {
-        return "(" + op.lexeme + " " + left->print() + " " + right->print() + ")";
-    }
-
-    LoxValue evaluate(Environment& env) const override { 
+    Binary(unique_ptr<Expr> left, Token op, unique_ptr<Expr> right) : left(move(left)), op(op), right(move(right)) {}
+    string print() const override { return "(" + op.lexeme + " " + left->print() + " " + right->print() + ")"; }
+    LoxValue evaluate(shared_ptr<Environment> env) const override { 
         LoxValue left_val = left->evaluate(env);
         LoxValue right_val = right->evaluate(env);
 
@@ -478,49 +457,139 @@ public:
                     return LoxValue(left_val.string_value + right_val.string_value);
                 }
                 throw RuntimeError(op, "Operands must be two numbers or two strings.");
-            case EQUAL_EQUAL:
-                return LoxValue(left_val.isEqual(right_val));
-            case BANG_EQUAL:
-                return LoxValue(!left_val.isEqual(right_val));
-            default : 
-                return LoxValue();
+            case EQUAL_EQUAL: return LoxValue(left_val.isEqual(right_val));
+            case BANG_EQUAL: return LoxValue(!left_val.isEqual(right_val));
+            default: return LoxValue();
         }
     }
 };
 
 class Logical : public Expr{
-    unique_ptr<Expr>left;
+    unique_ptr<Expr> left;
     Token op;
-    unique_ptr<Expr>right;
+    unique_ptr<Expr> right;
 public:
-    Logical(unique_ptr<Expr> left, Token op, unique_ptr<Expr> right) :
-    left(move(left)), op(op), right(move(right)) {}
-
-    string print() const override {
-        return "(" + op.lexeme + " " + left->print() + " " + right->print() + ")";
-    }
-
-    LoxValue evaluate(Environment&env) const override{
+    Logical(unique_ptr<Expr> left, Token op, unique_ptr<Expr> right) : left(move(left)), op(op), right(move(right)) {}
+    string print() const override { return "(" + op.lexeme + " " + left->print() + " " + right->print() + ")"; }
+    LoxValue evaluate(shared_ptr<Environment> env) const override{
         LoxValue left_val = left->evaluate(env);
         if (op.type == OR) {
             if (left_val.isTruthy()) return left_val;
-        }
-        if(op.type==AND){
-            if(!left_val.isTruthy()){
-                return left_val;
-            }
+        } else if (op.type == AND) {
+            if (!left_val.isTruthy()) return left_val;
         }
         return right->evaluate(env);
     }
 };
 
-// ==========================================
-// STATEMENTS
-// ==========================================
-class Stmt {
+class Call : public Expr {
+    unique_ptr<Expr> callee;
+    Token paren;
+    vector<unique_ptr<Expr>> arguments;
 public:
-    virtual ~Stmt() = default;
-    virtual void execute(Environment& env) const = 0; 
+    Call(unique_ptr<Expr> callee, Token paren, vector<unique_ptr<Expr>> arguments) 
+        : callee(move(callee)), paren(paren), arguments(move(arguments)) {}
+    
+    string print() const override { return "(call " + callee->print() + ")"; }
+    
+    LoxValue evaluate(shared_ptr<Environment> env) const override {
+        LoxValue callee_val = callee->evaluate(env);
+        vector<LoxValue> args;
+        for (const auto& arg : arguments) {
+            args.push_back(arg->evaluate(env));
+        }
+        
+        if (callee_val.type != LoxValue::CALLABLE) {
+            throw RuntimeError(paren, "Can only call functions and classes.");
+        }
+        
+        shared_ptr<LoxCallable> function = callee_val.callable;
+        if (args.size() != function->arity()) {
+            throw RuntimeError(paren, "Expected " + to_string(function->arity()) + " arguments but got " + to_string(args.size()) + ".");
+        }
+        
+        return function->call(env, args);
+    }
+};
+
+class FunctionStmt : public Stmt {
+public:
+    Token name;
+    vector<Token> params;
+    vector<unique_ptr<Stmt>> body;
+    
+    FunctionStmt(Token name, vector<Token> params, vector<unique_ptr<Stmt>> body) 
+        : name(name), params(params), body(move(body)) {}
+
+    void execute(shared_ptr<Environment> env) const override; // implemented below
+};
+
+
+// ==========================================
+// FUNCTION AND NATIVE IMPLEMENTATIONS
+// ==========================================
+
+class ClockCallable : public LoxCallable {
+public:
+    int arity() const override { return 0; }
+    LoxValue call(shared_ptr<Environment> env, const vector<LoxValue>& arguments) override {
+        auto now = chrono::system_clock::now().time_since_epoch();
+        return LoxValue((double)chrono::duration_cast<chrono::seconds>(now).count());
+    }
+    string toString() const override { return "<native fn>"; }
+};
+
+class LoxFunction : public LoxCallable {
+    const FunctionStmt* declaration;
+    shared_ptr<Environment> closure;
+public:
+    LoxFunction(const FunctionStmt* declaration, shared_ptr<Environment> closure)
+        : declaration(declaration), closure(closure) {}
+
+    int arity() const override {
+        return declaration->params.size();
+    }
+
+    LoxValue call(shared_ptr<Environment> env, const vector<LoxValue>& arguments) override {
+        auto local_env = make_shared<Environment>(closure);
+        for (size_t i = 0; i < declaration->params.size(); i++) {
+            local_env->define(declaration->params[i].lexeme, arguments[i]);
+        }
+        
+        try {
+            for (const auto& stmt : declaration->body) {
+                if (stmt) stmt->execute(local_env);
+            }
+        } catch (ReturnException& returnValue) {
+            return returnValue.value;
+        }
+        return LoxValue();
+    }
+
+    string toString() const override {
+        return "<fn " + declaration->name.lexeme + ">";
+    }
+};
+
+void FunctionStmt::execute(shared_ptr<Environment> env) const {
+    shared_ptr<LoxFunction> function = make_shared<LoxFunction>(this, env);
+    env->define(name.lexeme, LoxValue(function));
+}
+
+// ==========================================
+// OTHER STATEMENTS
+// ==========================================
+
+class ReturnStmt : public Stmt {
+    Token keyword;
+    unique_ptr<Expr> value;
+public:
+    ReturnStmt(Token keyword, unique_ptr<Expr> value) : keyword(keyword), value(move(value)) {}
+    void execute(shared_ptr<Environment> env) const override {
+        LoxValue eval_val;
+        if (value != nullptr) eval_val = value->evaluate(env);
+        throw ReturnException(eval_val);
+    }
 };
 
 class IfStmt : public Stmt{
@@ -531,11 +600,10 @@ public:
     IfStmt(unique_ptr<Expr>condition,unique_ptr<Stmt> thenBranch, unique_ptr<Stmt> elseBranch)
     :condition(move(condition)), thenBranch(move(thenBranch)), elseBranch(move(elseBranch)) {}
 
-    void execute(Environment&env) const override{
+    void execute(shared_ptr<Environment> env) const override{
         if(condition->evaluate(env).isTruthy()){
             thenBranch->execute(env);
-        }
-        else if (elseBranch != nullptr) {
+        } else if (elseBranch != nullptr) {
             elseBranch->execute(env);
         }
     }
@@ -544,12 +612,9 @@ public:
 class WhileStmt : public Stmt {
     unique_ptr<Expr> condition;
     unique_ptr<Stmt> body;
-
 public:
-    WhileStmt(unique_ptr<Expr> condition, unique_ptr<Stmt> body)
-        : condition(move(condition)), body(move(body)) {}
-
-    void execute(Environment& env) const override {
+    WhileStmt(unique_ptr<Expr> condition, unique_ptr<Stmt> body) : condition(move(condition)), body(move(body)) {}
+    void execute(shared_ptr<Environment> env) const override {
         while (condition->evaluate(env).isTruthy()) {
             body->execute(env);
         }
@@ -560,9 +625,8 @@ class Block : public Stmt {
     vector<unique_ptr<Stmt>> statements;
 public:
     Block(vector<unique_ptr<Stmt>> statements) : statements(move(statements)) {}
-    
-    void execute(Environment& env) const override {
-        Environment local_env(&env); 
+    void execute(shared_ptr<Environment> env) const override {
+        auto local_env = make_shared<Environment>(env); 
         for (const auto& stmt : statements) {
             if (stmt) stmt->execute(local_env);
         }
@@ -573,15 +637,11 @@ class VarStmt : public Stmt {
     Token name;
     unique_ptr<Expr> initializer;
 public:
-    VarStmt(Token name, unique_ptr<Expr> initializer) 
-        : name(name), initializer(move(initializer)) {}
-    
-    void execute(Environment& env) const override {
+    VarStmt(Token name, unique_ptr<Expr> initializer) : name(name), initializer(move(initializer)) {}
+    void execute(shared_ptr<Environment> env) const override {
         LoxValue value; 
-        if (initializer != nullptr) {
-            value = initializer->evaluate(env);
-        }
-        env.define(name.lexeme, value);
+        if (initializer != nullptr) value = initializer->evaluate(env);
+        env->define(name.lexeme, value);
     }
 };
 
@@ -589,7 +649,7 @@ class PrintStmt : public Stmt {
     unique_ptr<Expr> expression;
 public:
     PrintStmt(unique_ptr<Expr> expr) : expression(move(expr)) {}
-    void execute(Environment& env) const override { 
+    void execute(shared_ptr<Environment> env) const override { 
         LoxValue value = expression->evaluate(env);
         cout << value.toString() << endl;
     }
@@ -599,7 +659,7 @@ class ExpressionStmt : public Stmt {
     unique_ptr<Expr> expression;
 public:
     ExpressionStmt(unique_ptr<Expr> expr) : expression(move(expr)) {}
-    void execute(Environment& env) const override { 
+    void execute(shared_ptr<Environment> env) const override { 
         expression->evaluate(env); 
     }
 };
@@ -656,39 +716,37 @@ private:
         throw error(peek(), message); 
     }
 
-    // --- Error Recovery ---
     void synchronize() {
         advance();
-
         while (!isAtEnd()) {
             if (previous().type == SEMICOLON) return;
-
             switch (peek().type) {
-                case CLASS:
-                case FUN:
-                case VAR:
-                case FOR:
-                case IF:
-                case WHILE:
-                case PRINT:
-                case RETURN:
-                    return;
-                default:
-                    break; // Keep advancing until we find a statement boundary
+                case CLASS: case FUN: case VAR: case FOR: case IF:
+                case WHILE: case PRINT: case RETURN: return;
+                default: break; 
             }
-
             advance();
         }
     }
 
-    // --- Statement Parsing ---
     unique_ptr<Stmt> statement() {
         if (match(FOR)) return forStatement();
-        if(match(IF)) return ifStatement();
+        if (match(IF)) return ifStatement();
+        if (match(PRINT)) return printStatement();
+        if (match(RETURN)) return returnStatement();
         if (match(WHILE)) return whileStatement();
         if (match(LEFT_BRACE)) return make_unique<Block>(block());
-        if (match(PRINT)) return printStatement();
         return expressionStatement();
+    }
+
+    unique_ptr<Stmt> returnStatement() {
+        Token keyword = previous();
+        unique_ptr<Expr> value = nullptr;
+        if (!check(SEMICOLON)) {
+            value = expression();
+        }
+        consume(SEMICOLON, "Expect ';' after return value.");
+        return make_unique<ReturnStmt>(keyword, move(value));
     }
 
     unique_ptr<Stmt> ifStatement() {
@@ -701,13 +759,11 @@ private:
         if (match(ELSE)) {
             elseBranch = statement();
         }
-
         return make_unique<IfStmt>(move(condition), move(thenBranch), move(elseBranch));
     }
 
     unique_ptr<Stmt> forStatement() {
         consume(LEFT_PAREN, "Expect '(' after 'for'.");
-
         unique_ptr<Stmt> initializer;
         if (match(SEMICOLON)) {
             initializer = nullptr;
@@ -718,19 +774,14 @@ private:
         }
 
         unique_ptr<Expr> condition = nullptr;
-        if (!check(SEMICOLON)) {
-            condition = expression();
-        }
+        if (!check(SEMICOLON)) condition = expression();
         consume(SEMICOLON, "Expect ';' after loop condition.");
 
         unique_ptr<Expr> increment = nullptr;
-        if (!check(RIGHT_PAREN)) {
-            increment = expression();
-        }
+        if (!check(RIGHT_PAREN)) increment = expression();
         consume(RIGHT_PAREN, "Expect ')' after for clauses.");
 
         unique_ptr<Stmt> body = statement();
-
         if (increment != nullptr) {
             vector<unique_ptr<Stmt>> stmts;
             stmts.push_back(move(body));
@@ -738,9 +789,7 @@ private:
             body = make_unique<Block>(move(stmts));
         }
 
-        if (condition == nullptr) {
-            condition = make_unique<Literal>(LoxValue(true), "true");
-        }
+        if (condition == nullptr) condition = make_unique<Literal>(LoxValue(true), "true");
         body = make_unique<WhileStmt>(move(condition), move(body));
         
         if (initializer != nullptr) {
@@ -749,7 +798,6 @@ private:
             stmts.push_back(move(body));
             body = make_unique<Block>(move(stmts));
         }
-
         return body; 
     }
 
@@ -757,19 +805,15 @@ private:
         consume(LEFT_PAREN, "Expect '(' after 'while'.");
         unique_ptr<Expr> condition = expression();
         consume(RIGHT_PAREN, "Expect ')' after condition.");
-        
         unique_ptr<Stmt> body = statement();
-        
         return make_unique<WhileStmt>(move(condition), move(body));
     }
 
     vector<unique_ptr<Stmt>> block() {
         vector<unique_ptr<Stmt>> statements;
-
         while (!check(RIGHT_BRACE) && !isAtEnd()) {
             statements.push_back(declaration());
         }
-
         consume(RIGHT_BRACE, "Expect '}' after block.");
         return statements;
     }
@@ -786,34 +830,26 @@ private:
         return make_unique<ExpressionStmt>(move(expr));
     }
 
-    // --- Expression Parsing ---
-    unique_ptr<Expr> expression() {
-        return assignment();
-    }
+    unique_ptr<Expr> expression() { return assignment(); }
 
     unique_ptr<Expr> assignment() {
         unique_ptr<Expr> expr = or_expr();
-
         if (match(EQUAL)) {
             Token equals = previous();
             unique_ptr<Expr> value = assignment(); 
-
             Variable* varExpr = dynamic_cast<Variable*>(expr.get());
             if (varExpr) {
                 Token name = varExpr->name;
                 return make_unique<Assign>(name, move(value));
             }
-
             has_error = true;
             std::cerr << "[line " << equals.line << "] Error at '=': Invalid assignment target." << std::endl;
         }
-
         return expr;
     }
 
-    unique_ptr<Expr>or_expr(){
-        unique_ptr<Expr>expr = and_expr();
-
+    unique_ptr<Expr> or_expr() {
+        unique_ptr<Expr> expr = and_expr();
         while (match(OR)) {
             Token op = previous();
             unique_ptr<Expr> right = and_expr();
@@ -822,9 +858,8 @@ private:
         return expr;
     }
 
-    unique_ptr<Expr>and_expr(){
-        unique_ptr<Expr>expr = equality();
-
+    unique_ptr<Expr> and_expr() {
+        unique_ptr<Expr> expr = equality();
         while (match(AND)) { 
             Token op = previous();
             unique_ptr<Expr> right = equality(); 
@@ -879,7 +914,33 @@ private:
             unique_ptr<Expr> right = unary();
             return make_unique<Unary>(op, move(right));
         }
-        return primary();
+        return call();
+    }
+
+    unique_ptr<Expr> call() {
+        unique_ptr<Expr> expr = primary();
+        while (true) {
+            if (match(LEFT_PAREN)) {
+                expr = finishCall(move(expr));
+            } else {
+                break;
+            }
+        }
+        return expr;
+    }
+
+    unique_ptr<Expr> finishCall(unique_ptr<Expr> callee) {
+        vector<unique_ptr<Expr>> arguments;
+        if (!check(RIGHT_PAREN)) {
+            do {
+                if (arguments.size() >= 255) {
+                    error(peek(), "Can't have more than 255 arguments.");
+                }
+                arguments.push_back(expression());
+            } while (match(COMMA));
+        }
+        Token paren = consume(RIGHT_PAREN, "Expect ')' after arguments.");
+        return make_unique<Call>(move(callee), paren, move(arguments));
     }
 
     unique_ptr<Expr> primary() {
@@ -904,7 +965,6 @@ private:
             return make_unique<Grouping>(std::move(expr));
         }
         
-        // NEW: Throw an error instead of returning nullptr
         throw error(peek(), "Expect expression.");
     }
 
@@ -915,7 +975,6 @@ public:
         vector<unique_ptr<Stmt>> statements;
         while (!isAtEnd()) {
             unique_ptr<Stmt> stmt = declaration();
-            // NEW: Only add the statement if it is not null (avoids execution crashes on bad syntax)
             if (stmt != nullptr) {
                 statements.push_back(move(stmt));
             }
@@ -924,44 +983,58 @@ public:
     }
 
     unique_ptr<Stmt> declaration() {
-        // NEW: Try-catch block wraps declarations to catch deep parser panics
         try {
+            if (match(FUN)) return function("function");
             if (match(VAR)) return varDeclaration();
             return statement();
         } catch (ParseError& e) {
-            synchronize(); // Escape the deep recursion and realign the parser
+            synchronize(); 
             return nullptr;
         }
+    }
+    
+    unique_ptr<Stmt> function(string kind) {
+        Token name = consume(IDENTIFIER, "Expect " + kind + " name.");
+        consume(LEFT_PAREN, "Expect '(' after " + kind + " name.");
+        vector<Token> parameters;
+        
+        if (!check(RIGHT_PAREN)) {
+            do {
+                if (parameters.size() >= 255) {
+                    error(peek(), "Can't have more than 255 parameters.");
+                }
+                parameters.push_back(consume(IDENTIFIER, "Expect parameter name."));
+            } while (match(COMMA));
+        }
+        consume(RIGHT_PAREN, "Expect ')' after parameters.");
+        
+        consume(LEFT_BRACE, "Expect '{' before " + kind + " body.");
+        vector<unique_ptr<Stmt>> body = block();
+        return make_unique<FunctionStmt>(name, parameters, move(body));
     }
 
     unique_ptr<Stmt> varDeclaration() {
         Token name = consume(IDENTIFIER, "Expect variable name.");
-        
         unique_ptr<Expr> initializer = nullptr;
         if (match(EQUAL)) {
             initializer = expression();
         }
-        
         consume(SEMICOLON, "Expect ';' after variable declaration.");
         return make_unique<VarStmt>(name, move(initializer));
     }
     
     unique_ptr<Expr> parseExpression() {
-        try {
-            return expression();
-        } catch (ParseError& e) {
-            return nullptr;
-        }
+        try { return expression(); } 
+        catch (ParseError& e) { return nullptr; }
     }
 
-    bool hasError() const {
-        return has_error;
-    }
+    bool hasError() const { return has_error; }
 };
 
 // ==========================================
 // MAIN EXECUTION
 // ==========================================
+
 int main(int argc, char *argv[]) {
     std::cout << std::unitbuf;
     std::cerr << std::unitbuf;
@@ -978,7 +1051,6 @@ int main(int argc, char *argv[]) {
         Scanner scanner(file_contents);
         scanner.scanTokens();
         scanner.printTokens();
-
         if (scanner.hasError()) return 65;
     } 
     else if (command == "parse") {
@@ -988,9 +1060,7 @@ int main(int argc, char *argv[]) {
 
         Parser parser(scanner.getTokens());
         unique_ptr<Expr> expression = parser.parseExpression();
-        
         if (parser.hasError()) return 65;
-        
         if (expression != nullptr) {
             std::cout << expression->print() << std::endl;
         }
@@ -1005,7 +1075,7 @@ int main(int argc, char *argv[]) {
         if (parser.hasError()) return 65;
 
         if (expression != nullptr) {
-            Environment dummy_env; 
+            auto dummy_env = make_shared<Environment>();
             try {
                 LoxValue result = expression->evaluate(dummy_env); 
                 std::cout << result.toString() << std::endl;
@@ -1022,10 +1092,13 @@ int main(int argc, char *argv[]) {
 
         Parser parser(scanner.getTokens());
         vector<unique_ptr<Stmt>> statements = parser.parseStatements(); 
-        
         if (parser.hasError()) return 65;
 
-        Environment global_env; 
+        auto global_env = make_shared<Environment>();
+        
+        // Inject Native Function
+        global_env->define("clock", LoxValue(make_shared<ClockCallable>()));
+        
         try {
             for (const auto& stmt : statements) {
                 if (stmt) stmt->execute(global_env); 
@@ -1049,10 +1122,8 @@ std::string read_file_contents(const std::string& filename) {
         std::cerr << "Error reading file: " << filename << std::endl;
         std::exit(1);
     }
-
     std::stringstream buffer;
     buffer << file.rdbuf();
     file.close();
-
     return buffer.str();
 }
