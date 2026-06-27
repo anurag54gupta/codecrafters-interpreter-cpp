@@ -258,7 +258,7 @@ public:
         return true;
     }
 
-    string toString() const; // Implemented below
+    string toString() const;
 
     bool isEqual(const LoxValue& other) const {
         if (type != other.type) return false;
@@ -287,7 +287,6 @@ public:
     virtual string toString() const = 0;
 };
 
-// Moving toString implementation down so LoxCallable is defined
 string LoxValue::toString() const {
     if (type == NIL) return "nil";
     if (type == BOOL) return boolean_value ? "true" : "false";
@@ -309,6 +308,22 @@ public:
 
     Environment() : enclosing(nullptr) {}
     Environment(shared_ptr<Environment> enclosing) : enclosing(enclosing) {}
+
+    shared_ptr<Environment> ancestor(int distance) {
+        shared_ptr<Environment> environment = shared_from_this();
+        for (int i = 0; i < distance; i++) {
+            environment = environment->enclosing;
+        }
+        return environment;
+    }
+
+    LoxValue getAt(int distance, const string& name) {
+        return ancestor(distance)->values[name];
+    }
+
+    void assignAt(int distance, const Token& name, LoxValue value) {
+        ancestor(distance)->values[name.lexeme] = value;
+    }
 
     void define(const string& name, LoxValue value) {
         values[name] = value;
@@ -357,45 +372,72 @@ public:
 class Variable : public Expr {
 public: 
     Token name;
+    mutable int depth = -1; // ADDED FOR RESOLVER
+
     Variable(Token name) : name(name) {}
     string print() const override { return name.lexeme; }
-    LoxValue evaluate(shared_ptr<Environment> env) const override { return env->get(name); }
+
+    LoxValue evaluate(shared_ptr<Environment> env) const override { 
+        if (depth != -1) {
+            return env->getAt(depth, name.lexeme);
+        }
+        // Fallback to absolute global scope look up
+        shared_ptr<Environment> current = env;
+        while (current->enclosing != nullptr) {
+            current = current->enclosing;
+        }
+        return current->get(name);
+    }
 };
 
 class Assign : public Expr {
+public: // MADE PUBLIC FOR RESOLVER
     Token name;
     unique_ptr<Expr> value;
-public:
+    mutable int depth = -1; // ADDED FOR RESOLVER
+
     Assign(Token name, unique_ptr<Expr> value) : name(name), value(move(value)) {}
     string print() const override { return "(assign " + name.lexeme + " " + value->print() + ")"; }
+    
     LoxValue evaluate(shared_ptr<Environment> env) const override {
         LoxValue evaluated_val = value->evaluate(env);
-        env->assign(name, evaluated_val);
+        if (depth != -1) {
+            env->assignAt(depth, name, evaluated_val);
+        } else {
+            shared_ptr<Environment> current = env;
+            while (current->enclosing != nullptr) {
+                current = current->enclosing;
+            }
+            current->assign(name, evaluated_val);
+        }
         return evaluated_val;
     }
 };
 
 class Literal : public Expr {
+public:
     LoxValue value;
     string printStr;
-public:
+
     Literal(LoxValue val, string printStr) : value(val), printStr(printStr) {}
     string print() const override { return printStr; }
     LoxValue evaluate(shared_ptr<Environment> env) const override { return value; } 
 };
 
 class Grouping : public Expr {
-    unique_ptr<Expr> expression;
 public:
+    unique_ptr<Expr> expression;
+
     Grouping(unique_ptr<Expr> expr) : expression(move(expr)) {}
     string print() const override { return "(group " + expression->print() + ")"; }
     LoxValue evaluate(shared_ptr<Environment> env) const override { return expression->evaluate(env); } 
 };
 
 class Unary : public Expr {
+public:
     Token op;
     unique_ptr<Expr> right;
-public:
+
     Unary(Token op, unique_ptr<Expr> right) : op(op), right(move(right)) {}
     string print() const override { return "(" + op.lexeme + " " + right->print() + ")"; }  
     LoxValue evaluate(shared_ptr<Environment> env) const override { 
@@ -411,6 +453,7 @@ public:
 };
 
 class Binary : public Expr {
+public:
     unique_ptr<Expr> left;
     Token op;
     unique_ptr<Expr> right;
@@ -420,7 +463,7 @@ class Binary : public Expr {
             throw RuntimeError(op, "Operands must be numbers.");
         }
     }
-public:
+
     Binary(unique_ptr<Expr> left, Token op, unique_ptr<Expr> right) : left(move(left)), op(op), right(move(right)) {}
     string print() const override { return "(" + op.lexeme + " " + left->print() + " " + right->print() + ")"; }
     LoxValue evaluate(shared_ptr<Environment> env) const override { 
@@ -465,10 +508,11 @@ public:
 };
 
 class Logical : public Expr{
+public:
     unique_ptr<Expr> left;
     Token op;
     unique_ptr<Expr> right;
-public:
+
     Logical(unique_ptr<Expr> left, Token op, unique_ptr<Expr> right) : left(move(left)), op(op), right(move(right)) {}
     string print() const override { return "(" + op.lexeme + " " + left->print() + " " + right->print() + ")"; }
     LoxValue evaluate(shared_ptr<Environment> env) const override{
@@ -483,10 +527,11 @@ public:
 };
 
 class Call : public Expr {
+public:
     unique_ptr<Expr> callee;
     Token paren;
     vector<unique_ptr<Expr>> arguments;
-public:
+
     Call(unique_ptr<Expr> callee, Token paren, vector<unique_ptr<Expr>> arguments) 
         : callee(move(callee)), paren(paren), arguments(move(arguments)) {}
     
@@ -521,7 +566,7 @@ public:
     FunctionStmt(Token name, vector<Token> params, vector<unique_ptr<Stmt>> body) 
         : name(name), params(params), body(move(body)) {}
 
-    void execute(shared_ptr<Environment> env) const override; // implemented below
+    void execute(shared_ptr<Environment> env) const override;
 };
 
 
@@ -581,9 +626,10 @@ void FunctionStmt::execute(shared_ptr<Environment> env) const {
 // ==========================================
 
 class ReturnStmt : public Stmt {
+public:
     Token keyword;
     unique_ptr<Expr> value;
-public:
+
     ReturnStmt(Token keyword, unique_ptr<Expr> value) : keyword(keyword), value(move(value)) {}
     void execute(shared_ptr<Environment> env) const override {
         LoxValue eval_val;
@@ -593,10 +639,11 @@ public:
 };
 
 class IfStmt : public Stmt{
+public:
     unique_ptr<Expr> condition;
     unique_ptr<Stmt> thenBranch;
     unique_ptr<Stmt> elseBranch;
-public:
+
     IfStmt(unique_ptr<Expr>condition,unique_ptr<Stmt> thenBranch, unique_ptr<Stmt> elseBranch)
     :condition(move(condition)), thenBranch(move(thenBranch)), elseBranch(move(elseBranch)) {}
 
@@ -610,9 +657,10 @@ public:
 };
 
 class WhileStmt : public Stmt {
+public:
     unique_ptr<Expr> condition;
     unique_ptr<Stmt> body;
-public:
+
     WhileStmt(unique_ptr<Expr> condition, unique_ptr<Stmt> body) : condition(move(condition)), body(move(body)) {}
     void execute(shared_ptr<Environment> env) const override {
         while (condition->evaluate(env).isTruthy()) {
@@ -622,8 +670,9 @@ public:
 };
 
 class Block : public Stmt {
-    vector<unique_ptr<Stmt>> statements;
 public:
+    vector<unique_ptr<Stmt>> statements;
+
     Block(vector<unique_ptr<Stmt>> statements) : statements(move(statements)) {}
     void execute(shared_ptr<Environment> env) const override {
         auto local_env = make_shared<Environment>(env); 
@@ -634,9 +683,10 @@ public:
 };
 
 class VarStmt : public Stmt {
+public:
     Token name;
     unique_ptr<Expr> initializer;
-public:
+
     VarStmt(Token name, unique_ptr<Expr> initializer) : name(name), initializer(move(initializer)) {}
     void execute(shared_ptr<Environment> env) const override {
         LoxValue value; 
@@ -646,8 +696,9 @@ public:
 };
 
 class PrintStmt : public Stmt {
-    unique_ptr<Expr> expression;
 public:
+    unique_ptr<Expr> expression;
+
     PrintStmt(unique_ptr<Expr> expr) : expression(move(expr)) {}
     void execute(shared_ptr<Environment> env) const override { 
         LoxValue value = expression->evaluate(env);
@@ -656,13 +707,15 @@ public:
 };
 
 class ExpressionStmt : public Stmt {
-    unique_ptr<Expr> expression;
 public:
+    unique_ptr<Expr> expression;
+
     ExpressionStmt(unique_ptr<Expr> expr) : expression(move(expr)) {}
     void execute(shared_ptr<Environment> env) const override { 
         expression->evaluate(env); 
     }
 };
+
 
 // ==========================================
 // PARSER
@@ -1031,6 +1084,155 @@ public:
     bool hasError() const { return has_error; }
 };
 
+
+// ==========================================
+// RESOLVER 
+// ==========================================
+
+class Resolver {
+private:
+    enum FunctionType { NONE, FUNCTION };
+    vector<unordered_map<string, bool>> scopes;
+    FunctionType currentFunction = NONE;
+    bool has_error = false;
+    
+    void beginScope() {
+        scopes.push_back(unordered_map<string, bool>());
+    }
+    
+    void endScope() {
+        scopes.pop_back();
+    }
+    
+    void declare(const Token& name) {
+        if (scopes.empty()) return;
+        auto& scope = scopes.back();
+        if (scope.find(name.lexeme) != scope.end()) {
+            error(name, "Already a variable with this name in this scope.");
+        }
+        scope[name.lexeme] = false; 
+    }
+    
+    void define(const Token& name) {
+        if (scopes.empty()) return;
+        scopes.back()[name.lexeme] = true; 
+    }
+    
+    void resolveLocal(Expr* expr, const Token& name) {
+        for (int i = scopes.size() - 1; i >= 0; i--) {
+            if (scopes[i].find(name.lexeme) != scopes[i].end()) {
+                if (auto var = dynamic_cast<Variable*>(expr)) {
+                    var->depth = scopes.size() - 1 - i;
+                } else if (auto assign = dynamic_cast<Assign*>(expr)) {
+                    assign->depth = scopes.size() - 1 - i;
+                }
+                return;
+            }
+        }
+    }
+    
+    void error(const Token& token, const string& message) {
+        std::cerr << "[line " << token.line << "] Error at '" << token.lexeme << "': " << message << std::endl;
+        has_error = true;
+    }
+
+    void resolveFunction(FunctionStmt* function, FunctionType type) {
+        FunctionType enclosingFunction = currentFunction;
+        currentFunction = type;
+        
+        beginScope();
+        for (const Token& param : function->params) {
+            declare(param);
+            define(param);
+        }
+        resolve(function->body);
+        endScope();
+        
+        currentFunction = enclosingFunction;
+    }
+
+public:
+    void resolve(const vector<unique_ptr<Stmt>>& statements) {
+        for (const auto& stmt : statements) {
+            resolve(stmt.get());
+        }
+    }
+    
+    void resolve(Stmt* stmt) {
+        if (!stmt) return;
+        
+        if (auto block = dynamic_cast<Block*>(stmt)) {
+            beginScope();
+            resolve(block->statements);
+            endScope();
+        } else if (auto varStmt = dynamic_cast<VarStmt*>(stmt)) {
+            declare(varStmt->name);
+            if (varStmt->initializer != nullptr) {
+                resolve(varStmt->initializer.get());
+            }
+            define(varStmt->name);
+        } else if (auto funStmt = dynamic_cast<FunctionStmt*>(stmt)) {
+            declare(funStmt->name);
+            define(funStmt->name);
+            resolveFunction(funStmt, FUNCTION);
+        } else if (auto exprStmt = dynamic_cast<ExpressionStmt*>(stmt)) {
+            resolve(exprStmt->expression.get());
+        } else if (auto ifStmt = dynamic_cast<IfStmt*>(stmt)) {
+            resolve(ifStmt->condition.get());
+            resolve(ifStmt->thenBranch.get());
+            if (ifStmt->elseBranch) resolve(ifStmt->elseBranch.get());
+        } else if (auto printStmt = dynamic_cast<PrintStmt*>(stmt)) {
+            resolve(printStmt->expression.get());
+        } else if (auto returnStmt = dynamic_cast<ReturnStmt*>(stmt)) {
+            if (currentFunction == NONE) {
+                error(returnStmt->keyword, "Can't return from top-level code.");
+            }
+            if (returnStmt->value != nullptr) {
+                resolve(returnStmt->value.get());
+            }
+        } else if (auto whileStmt = dynamic_cast<WhileStmt*>(stmt)) {
+            resolve(whileStmt->condition.get());
+            resolve(whileStmt->body.get());
+        }
+    }
+    
+    void resolve(Expr* expr) {
+        if (!expr) return;
+        
+        if (auto variable = dynamic_cast<Variable*>(expr)) {
+            if (!scopes.empty()) {
+                auto& scope = scopes.back();
+                if (scope.find(variable->name.lexeme) != scope.end() && scope[variable->name.lexeme] == false) {
+                    error(variable->name, "Can't read local variable in its own initializer.");
+                }
+            }
+            resolveLocal(variable, variable->name);
+        } else if (auto assign = dynamic_cast<Assign*>(expr)) {
+            resolve(assign->value.get());
+            resolveLocal(assign, assign->name);
+        } else if (auto binary = dynamic_cast<Binary*>(expr)) {
+            resolve(binary->left.get());
+            resolve(binary->right.get());
+        } else if (auto call = dynamic_cast<Call*>(expr)) {
+            resolve(call->callee.get());
+            for (const auto& arg : call->arguments) {
+                resolve(arg.get());
+            }
+        } else if (auto grouping = dynamic_cast<Grouping*>(expr)) {
+            resolve(grouping->expression.get());
+        } else if (auto logical = dynamic_cast<Logical*>(expr)) {
+            resolve(logical->left.get());
+            resolve(logical->right.get());
+        } else if (auto unary = dynamic_cast<Unary*>(expr)) {
+            resolve(unary->right.get());
+        } else if (auto literal = dynamic_cast<Literal*>(expr)) {
+            // Do nothing for Literal
+        }
+    }
+    
+    bool hasError() const { return has_error; }
+};
+
 // ==========================================
 // MAIN EXECUTION
 // ==========================================
@@ -1093,6 +1295,11 @@ int main(int argc, char *argv[]) {
         Parser parser(scanner.getTokens());
         vector<unique_ptr<Stmt>> statements = parser.parseStatements(); 
         if (parser.hasError()) return 65;
+
+        // --- NEW RESOLVER PASS ---
+        Resolver resolver;
+        resolver.resolve(statements);
+        if (resolver.hasError()) return 65;
 
         auto global_env = make_shared<Environment>();
         
