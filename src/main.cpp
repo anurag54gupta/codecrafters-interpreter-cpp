@@ -372,7 +372,7 @@ public:
 class Variable : public Expr {
 public: 
     Token name;
-    mutable int depth = -1; // ADDED FOR RESOLVER
+    mutable int depth = -1;
 
     Variable(Token name) : name(name) {}
     string print() const override { return name.lexeme; }
@@ -381,7 +381,6 @@ public:
         if (depth != -1) {
             return env->getAt(depth, name.lexeme);
         }
-        // Fallback to absolute global scope look up
         shared_ptr<Environment> current = env;
         while (current->enclosing != nullptr) {
             current = current->enclosing;
@@ -391,10 +390,10 @@ public:
 };
 
 class Assign : public Expr {
-public: // MADE PUBLIC FOR RESOLVER
+public:
     Token name;
     unique_ptr<Expr> value;
-    mutable int depth = -1; // ADDED FOR RESOLVER
+    mutable int depth = -1;
 
     Assign(Token name, unique_ptr<Expr> value) : name(name), value(move(value)) {}
     string print() const override { return "(assign " + name.lexeme + " " + value->print() + ")"; }
@@ -569,9 +568,20 @@ public:
     void execute(shared_ptr<Environment> env) const override;
 };
 
+// --- NEW CLASS STATEMENT ---
+class ClassStmt : public Stmt {
+public:
+    Token name;
+    vector<unique_ptr<FunctionStmt>> methods;
+    
+    ClassStmt(Token name, vector<unique_ptr<FunctionStmt>> methods) 
+        : name(name), methods(move(methods)) {}
+
+    void execute(shared_ptr<Environment> env) const override;
+};
 
 // ==========================================
-// FUNCTION AND NATIVE IMPLEMENTATIONS
+// FUNCTION, CLASS AND NATIVE IMPLEMENTATIONS
 // ==========================================
 
 class ClockCallable : public LoxCallable {
@@ -616,9 +626,27 @@ public:
     }
 };
 
+// --- NEW CLASS RUNTIME REPRESENTATION ---
+class LoxClass : public LoxCallable {
+public:
+    string name;
+    LoxClass(string name) : name(name) {}
+
+    int arity() const override { return 0; } 
+    LoxValue call(shared_ptr<Environment> env, const vector<LoxValue>& arguments) override {
+        return LoxValue(); 
+    }
+    string toString() const override { return name; }
+};
+
 void FunctionStmt::execute(shared_ptr<Environment> env) const {
     shared_ptr<LoxFunction> function = make_shared<LoxFunction>(this, env);
     env->define(name.lexeme, LoxValue(function));
+}
+
+// --- NEW CLASS EXECUTION ---
+void ClassStmt::execute(shared_ptr<Environment> env) const {
+    env->define(name.lexeme, LoxValue(make_shared<LoxClass>(name.lexeme)));
 }
 
 // ==========================================
@@ -715,7 +743,6 @@ public:
         expression->evaluate(env); 
     }
 };
-
 
 // ==========================================
 // PARSER
@@ -1035,8 +1062,10 @@ public:
         return statements;
     }
 
+    // --- UPDATED DECLARATION TO INCLUDE CLASS ---
     unique_ptr<Stmt> declaration() {
         try {
+            if (match(CLASS)) return classDeclaration();
             if (match(FUN)) return function("function");
             if (match(VAR)) return varDeclaration();
             return statement();
@@ -1045,8 +1074,24 @@ public:
             return nullptr;
         }
     }
+
+    // --- NEW CLASS PARSER ---
+    unique_ptr<Stmt> classDeclaration() {
+        Token name = consume(IDENTIFIER, "Expect class name.");
+        consume(LEFT_BRACE, "Expect '{' before class body.");
+        
+        vector<unique_ptr<FunctionStmt>> methods;
+        while (!check(RIGHT_BRACE) && !isAtEnd()) {
+            methods.push_back(function("method"));
+        }
+        
+        consume(RIGHT_BRACE, "Expect '}' after class body.");
+        
+        return make_unique<ClassStmt>(name, move(methods));
+    }
     
-    unique_ptr<Stmt> function(string kind) {
+    // --- UPDATED RETURN TYPE FOR FUNCTION ---
+    unique_ptr<FunctionStmt> function(string kind) {
         Token name = consume(IDENTIFIER, "Expect " + kind + " name.");
         consume(LEFT_PAREN, "Expect '(' after " + kind + " name.");
         vector<Token> parameters;
@@ -1083,7 +1128,6 @@ public:
 
     bool hasError() const { return has_error; }
 };
-
 
 // ==========================================
 // RESOLVER 
@@ -1165,6 +1209,10 @@ public:
             beginScope();
             resolve(block->statements);
             endScope();
+        } else if (auto classStmt = dynamic_cast<ClassStmt*>(stmt)) { 
+            // --- NEW RESOLVER RULE FOR CLASS ---
+            declare(classStmt->name);
+            define(classStmt->name);
         } else if (auto varStmt = dynamic_cast<VarStmt*>(stmt)) {
             declare(varStmt->name);
             if (varStmt->initializer != nullptr) {
@@ -1296,14 +1344,12 @@ int main(int argc, char *argv[]) {
         vector<unique_ptr<Stmt>> statements = parser.parseStatements(); 
         if (parser.hasError()) return 65;
 
-        // --- NEW RESOLVER PASS ---
         Resolver resolver;
         resolver.resolve(statements);
         if (resolver.hasError()) return 65;
 
         auto global_env = make_shared<Environment>();
         
-        // Inject Native Function
         global_env->define("clock", LoxValue(make_shared<ClockCallable>()));
         
         try {
