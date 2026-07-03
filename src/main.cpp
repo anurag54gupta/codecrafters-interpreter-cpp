@@ -88,7 +88,7 @@ private:
     
     unordered_map<string, TokenType> keywords;
 
-    bool isAtEnd() { return current >= source.length(); }
+    bool isAtEnd() { return current >= (int)source.length(); }
     char advance() { return source[current++]; }
     
     bool match(char expected) {
@@ -103,7 +103,7 @@ private:
     }
 
     char peekNext() {
-        if (current + 1 >= source.length()) return '\0';
+        if (current + 1 >= (int)source.length()) return '\0';
         return source[current + 1];
     }
 
@@ -405,6 +405,11 @@ public:
     }
 };
 
+// NOTE: Get::evaluate and Set::evaluate are declared here but DEFINED LATER
+// (after LoxInstance is a complete type). Defining them inline, in-class,
+// was the original compile error: obj.instance->get(...) needs the full
+// definition of LoxInstance, which at this point in the file has only been
+// forward-declared.
 class Get : public Expr {
 public:
     unique_ptr<Expr> object;
@@ -416,13 +421,7 @@ public:
         return "(get " + object->print() + " " + name.lexeme + ")"; 
     }
     
-    LoxValue evaluate(shared_ptr<Environment> env) const override {
-        LoxValue obj = object->evaluate(env);
-        if (obj.type == LoxValue::INSTANCE) {
-            return obj.instance->get(name);
-        }
-        throw RuntimeError(name, "Only instances have properties.");
-    }
+    LoxValue evaluate(shared_ptr<Environment> env) const override;
 };
 
 class Set : public Expr {
@@ -438,15 +437,35 @@ public:
         return "(set " + object->print() + " " + name.lexeme + " " + value->print() + ")"; 
     }
     
+    LoxValue evaluate(shared_ptr<Environment> env) const override;
+};
+
+// 'this' expression - e.g. `this.field`
+class This : public Expr {
+public:
+    Token keyword;
+    mutable int depth = -1;
+
+    This(Token keyword) : keyword(keyword) {}
+    string print() const override { return "this"; }
+
     LoxValue evaluate(shared_ptr<Environment> env) const override {
-        LoxValue obj = object->evaluate(env);
-        if (obj.type != LoxValue::INSTANCE) {
-            throw RuntimeError(name, "Only instances have fields.");
-        }
-        LoxValue val = value->evaluate(env);
-        obj.instance->set(name, val);
-        return val;
+        return env->getAt(depth, "this");
     }
+};
+
+// 'super.method' expression. Defined later (out-of-line) since it needs
+// the complete definitions of LoxClass and LoxFunction.
+class Super : public Expr {
+public:
+    Token keyword;
+    Token method;
+    mutable int depth = -1;
+
+    Super(Token keyword, Token method) : keyword(keyword), method(method) {}
+    string print() const override { return "(super " + method.lexeme + ")"; }
+
+    LoxValue evaluate(shared_ptr<Environment> env) const override;
 };
 
 class Literal : public Expr {
@@ -456,7 +475,7 @@ public:
 
     Literal(LoxValue val, string printStr) : value(val), printStr(printStr) {}
     string print() const override { return printStr; }
-    LoxValue evaluate(shared_ptr<Environment> env) const override { return value; } 
+    LoxValue evaluate(shared_ptr<Environment> env) const override { (void)env; return value; } 
 };
 
 class Grouping : public Expr {
@@ -579,12 +598,17 @@ public:
             args.push_back(arg->evaluate(env));
         }
         
+        // BUGFIX: the original code also let LoxValue::INSTANCE through this
+        // check. Instances are not callable in Lox (only functions/classes
+        // are), and callee_val.callable is null for an INSTANCE value, so
+        // calling function->arity() below would dereference a null pointer
+        // and crash. Only CALLABLE values may be called.
         if (callee_val.type != LoxValue::CALLABLE) {
             throw RuntimeError(paren, "Can only call functions and classes.");
         }
         
         shared_ptr<LoxCallable> function = callee_val.callable;
-        if (args.size() != function->arity()) {
+        if (args.size() != (size_t)function->arity()) {
             throw RuntimeError(paren, "Expected " + to_string(function->arity()) + " arguments but got " + to_string(args.size()) + ".");
         }
         
@@ -607,10 +631,11 @@ public:
 class ClassStmt : public Stmt {
 public:
     Token name;
+    unique_ptr<Variable> superclass; // nullptr if no "< Superclass" clause
     vector<unique_ptr<FunctionStmt>> methods;
     
-    ClassStmt(Token name, vector<unique_ptr<FunctionStmt>> methods) 
-        : name(name), methods(move(methods)) {}
+    ClassStmt(Token name, unique_ptr<Variable> superclass, vector<unique_ptr<FunctionStmt>> methods) 
+        : name(name), superclass(move(superclass)), methods(move(methods)) {}
 
     void execute(shared_ptr<Environment> env) const override;
 };
@@ -623,6 +648,7 @@ class ClockCallable : public LoxCallable {
 public:
     int arity() const override { return 0; }
     LoxValue call(shared_ptr<Environment> env, const vector<LoxValue>& arguments) override {
+        (void)env; (void)arguments;
         auto now = chrono::system_clock::now().time_since_epoch();
         return LoxValue((double)chrono::duration_cast<chrono::seconds>(now).count());
     }
@@ -634,20 +660,24 @@ class LoxFunction : public LoxCallable {
     shared_ptr<Environment> closure;
     bool isInitializer;
 public:
-    LoxFunction(const FunctionStmt* declaration, shared_ptr<Environment> closure, bool isInitializer)
+    LoxFunction(const FunctionStmt* declaration, shared_ptr<Environment> closure, bool isInitializer = false)
         : declaration(declaration), closure(closure), isInitializer(isInitializer) {}
 
+    int arity() const override {
+        return (int)declaration->params.size();
+    }
+
+    // Returns a new LoxFunction whose closure has 'this' bound to the given
+    // instance. Used when a method is looked up off an instance so that
+    // `this` inside the method body refers back to that instance.
     shared_ptr<LoxFunction> bind(shared_ptr<LoxInstance> instance) {
         auto environment = make_shared<Environment>(closure);
         environment->define("this", LoxValue(instance));
         return make_shared<LoxFunction>(declaration, environment, isInitializer);
     }
 
-    int arity() const override {
-        return declaration->params.size();
-    }
-
     LoxValue call(shared_ptr<Environment> env, const vector<LoxValue>& arguments) override {
+        (void)env;
         auto local_env = make_shared<Environment>(closure);
         for (size_t i = 0; i < declaration->params.size(); i++) {
             local_env->define(declaration->params[i].lexeme, arguments[i]);
@@ -658,10 +688,12 @@ public:
                 if (stmt) stmt->execute(local_env);
             }
         } catch (ReturnException& returnValue) {
+            // An initializer ('init') always returns 'this', even if it
+            // used a bare "return;" to exit early.
             if (isInitializer) return closure->getAt(0, "this");
             return returnValue.value;
         }
-
+        // Falling off the end of an initializer also returns 'this'.
         if (isInitializer) return closure->getAt(0, "this");
         return LoxValue();
     }
@@ -672,25 +704,29 @@ public:
 };
 
 class LoxClass : public LoxCallable, public enable_shared_from_this<LoxClass> {
-private:
-    unordered_map<string, shared_ptr<LoxFunction>> methods;
 public:
     string name;
-    LoxClass(string name, unordered_map<string, shared_ptr<LoxFunction>> methods) 
-        : name(name), methods(methods) {}
+    shared_ptr<LoxClass> superclass;
+    unordered_map<string, shared_ptr<LoxFunction>> methods;
 
-    shared_ptr<LoxFunction> findMethod(const string& name) {
-        if (methods.find(name) != methods.end()) {
-            return methods[name];
-        }
+    LoxClass(string name, shared_ptr<LoxClass> superclass, unordered_map<string, shared_ptr<LoxFunction>> methods)
+        : name(name), superclass(superclass), methods(move(methods)) {}
+
+    // Looks up a method by name on this class, walking up the superclass
+    // chain if it isn't found directly (this is what makes overriding and
+    // inheriting methods work: a subclass's own methods are checked first).
+    shared_ptr<LoxFunction> findMethod(const string& methodName) const {
+        auto it = methods.find(methodName);
+        if (it != methods.end()) return it->second;
+        if (superclass != nullptr) return superclass->findMethod(methodName);
         return nullptr;
     }
 
-    int arity() const override { 
-        auto initializer = findMethod("init");
+    int arity() const override {
+        shared_ptr<LoxFunction> initializer = findMethod("init");
         if (initializer == nullptr) return 0;
         return initializer->arity();
-    } 
+    }
 
     LoxValue call(shared_ptr<Environment> env, const vector<LoxValue>& arguments) override;
     string toString() const override { return name; }
@@ -702,22 +738,21 @@ private:
     unordered_map<string, LoxValue> fields;
 public:
     LoxInstance(shared_ptr<LoxClass> klass) : klass(klass) {}
-    
+
     LoxValue get(const Token& name) {
+        // Fields shadow methods, and are checked first.
         if (fields.find(name.lexeme) != fields.end()) {
             return fields[name.lexeme];
         }
-        
-        auto method = klass->findMethod(name.lexeme);
-        if (method != nullptr) return LoxValue(method->bind(shared_from_this()));
-
+        shared_ptr<LoxFunction> method = klass->findMethod(name.lexeme);
+        if (method != nullptr) {
+            return LoxValue(method->bind(shared_from_this()));
+        }
         throw RuntimeError(name, "Undefined property '" + name.lexeme + "'.");
     }
-    
     void set(const Token& name, LoxValue value) {
         fields[name.lexeme] = value;
     }
-    
     string toString() const {
         return klass->name + " instance";
     }
@@ -725,11 +760,47 @@ public:
 
 LoxValue LoxClass::call(shared_ptr<Environment> env, const vector<LoxValue>& arguments) {
     auto instance = make_shared<LoxInstance>(shared_from_this());
-    auto initializer = findMethod("init");
+    // If the class (or one of its superclasses) defines an "init" method,
+    // it's the constructor: call it, bound to the freshly-created instance,
+    // with the arguments the class itself was called with.
+    shared_ptr<LoxFunction> initializer = findMethod("init");
     if (initializer != nullptr) {
         initializer->bind(instance)->call(env, arguments);
     }
     return LoxValue(instance);
+}
+
+// Now that LoxInstance is a complete type, we can define Get/Set/Super's
+// evaluate() methods (this is the fix for the original compile error).
+LoxValue Get::evaluate(shared_ptr<Environment> env) const {
+    LoxValue obj = object->evaluate(env);
+    if (obj.type == LoxValue::INSTANCE) {
+        return obj.instance->get(name);
+    }
+    throw RuntimeError(name, "Only instances have properties.");
+}
+
+LoxValue Set::evaluate(shared_ptr<Environment> env) const {
+    LoxValue obj = object->evaluate(env);
+    if (obj.type != LoxValue::INSTANCE) {
+        throw RuntimeError(name, "Only instances have fields.");
+    }
+    LoxValue val = value->evaluate(env);
+    obj.instance->set(name, val);
+    return val;
+}
+
+LoxValue Super::evaluate(shared_ptr<Environment> env) const {
+    LoxValue superVal = env->getAt(depth, "super");
+    shared_ptr<LoxClass> superclass = static_pointer_cast<LoxClass>(superVal.callable);
+    // 'this' always lives exactly one scope closer than 'super' (see how
+    // the resolver nests the "super" scope around the "this" scope).
+    LoxValue objVal = env->getAt(depth - 1, "this");
+    shared_ptr<LoxFunction> methodFn = superclass->findMethod(method.lexeme);
+    if (methodFn == nullptr) {
+        throw RuntimeError(method, "Undefined property '" + method.lexeme + "'.");
+    }
+    return LoxValue(methodFn->bind(objVal.instance));
 }
 
 string LoxValue::toString() const {
@@ -748,43 +819,40 @@ string LoxValue::toString() const {
 }
 
 void FunctionStmt::execute(shared_ptr<Environment> env) const {
-    shared_ptr<LoxFunction> function = make_shared<LoxFunction>(this, env, false);
+    shared_ptr<LoxFunction> function = make_shared<LoxFunction>(this, env);
     env->define(name.lexeme, LoxValue(function));
 }
 
 void ClassStmt::execute(shared_ptr<Environment> env) const {
-    env->define(name.lexeme, LoxValue());
-
-    unordered_map<string, shared_ptr<LoxFunction>> methods;
-    for (const auto& method : this->methods) {
-        bool isInitializer = (method->name.lexeme == "init");
-        auto function = make_shared<LoxFunction>(method.get(), env, isInitializer);
-        methods[method->name.lexeme] = function;
+    shared_ptr<LoxClass> superclassPtr = nullptr;
+    if (superclass != nullptr) {
+        LoxValue superclassValue = superclass->evaluate(env);
+        if (superclassValue.type == LoxValue::CALLABLE) {
+            superclassPtr = dynamic_pointer_cast<LoxClass>(superclassValue.callable);
+        }
+        if (superclassPtr == nullptr) {
+            throw RuntimeError(superclass->name, "Superclass must be a class.");
+        }
     }
 
-    auto klass = make_shared<LoxClass>(name.lexeme, methods);
-    env->assign(name, LoxValue(klass));
+    // If there's a superclass, methods close over a wrapper environment
+    // that defines "super" -> the superclass, so `super.method()` can find
+    // it at runtime. Classes with no superclass just close over 'env'.
+    shared_ptr<Environment> methodEnv = env;
+    if (superclassPtr != nullptr) {
+        methodEnv = make_shared<Environment>(env);
+        methodEnv->define("super", LoxValue(static_pointer_cast<LoxCallable>(superclassPtr)));
+    }
+
+    unordered_map<string, shared_ptr<LoxFunction>> classMethods;
+    for (const auto& method : methods) {
+        bool isInit = (method->name.lexeme == "init");
+        classMethods[method->name.lexeme] = make_shared<LoxFunction>(method.get(), methodEnv, isInit);
+    }
+
+    auto klass = make_shared<LoxClass>(name.lexeme, superclassPtr, move(classMethods));
+    env->define(name.lexeme, LoxValue(static_pointer_cast<LoxCallable>(klass)));
 }
-
-class ThisExpr : public Expr {
-public:
-    Token keyword;
-    mutable int depth = -1;
-
-    ThisExpr(Token keyword) : keyword(keyword) {}
-    string print() const override { return "this"; }
-
-    LoxValue evaluate(shared_ptr<Environment> env) const override {
-        if (depth != -1) {
-            return env->getAt(depth, keyword.lexeme);
-        }
-        shared_ptr<Environment> current = env;
-        while (current->enclosing != nullptr) {
-            current = current->enclosing;
-        }
-        return current->get(keyword);
-    }
-};
 
 // ==========================================
 // OTHER STATEMENTS
@@ -1058,7 +1126,8 @@ private:
             if (auto varExpr = dynamic_cast<Variable*>(expr.get())) {
                 Token name = varExpr->name;
                 return make_unique<Assign>(name, move(value));
-            } else if (auto getExpr = dynamic_cast<Get*>(expr.get())) {
+            } else if (auto getExpr = dynamic_cast<Get*>(expr.get())) { // Handle property setting
+                // We extract the 'object' out of the parsed Get node
                 unique_ptr<Expr> object = std::move(getExpr->object);
                 Token name = getExpr->name;
                 return make_unique<Set>(move(object), name, move(value));
@@ -1174,7 +1243,6 @@ private:
         if (match(FALSE)) return make_unique<Literal>(LoxValue(false), "false");
         if (match(TRUE))  return make_unique<Literal>(LoxValue(true), "true");
         if (match(NIL))   return make_unique<Literal>(LoxValue(), "nil");
-        if (match(THIS))  return make_unique<ThisExpr>(previous());
         
         if (match(NUMBER)) {
             double val = stod(previous().literal);
@@ -1182,6 +1250,15 @@ private:
         }
         
         if (match(STRING)) return make_unique<Literal>(LoxValue(previous().literal), previous().literal);
+
+        if (match(THIS)) return make_unique<This>(previous());
+
+        if (match(SUPER)) {
+            Token keyword = previous();
+            consume(DOT, "Expect '.' after 'super'.");
+            Token method = consume(IDENTIFIER, "Expect superclass method name.");
+            return make_unique<Super>(keyword, method);
+        }
 
         if (match(IDENTIFIER)) { 
             return make_unique<Variable>(previous());
@@ -1224,6 +1301,13 @@ public:
 
     unique_ptr<Stmt> classDeclaration() {
         Token name = consume(IDENTIFIER, "Expect class name.");
+
+        unique_ptr<Variable> superclass = nullptr;
+        if (match(LESS)) {
+            consume(IDENTIFIER, "Expect superclass name.");
+            superclass = make_unique<Variable>(previous());
+        }
+
         consume(LEFT_BRACE, "Expect '{' before class body.");
         
         vector<unique_ptr<FunctionStmt>> methods;
@@ -1233,7 +1317,7 @@ public:
         
         consume(RIGHT_BRACE, "Expect '}' after class body.");
         
-        return make_unique<ClassStmt>(name, move(methods));
+        return make_unique<ClassStmt>(name, move(superclass), move(methods));
     }
     
     unique_ptr<FunctionStmt> function(string kind) {
@@ -1280,8 +1364,8 @@ public:
 
 class Resolver {
 private:
-    enum FunctionType { NONE, FUNCTION, INITIALIZER, METHOD };
-    enum ClassType { CLASS_NONE, CLASS_INTERNAL };
+    enum FunctionType { NONE, FUNCTION, METHOD, INITIALIZER };
+    enum ClassType { CLASS_NONE, CLASS_CLASS, CLASS_SUBCLASS };
 
     vector<unordered_map<string, bool>> scopes;
     FunctionType currentFunction = NONE;
@@ -1311,14 +1395,17 @@ private:
     }
     
     void resolveLocal(Expr* expr, const Token& name) {
-        for (int i = scopes.size() - 1; i >= 0; i--) {
+        for (int i = (int)scopes.size() - 1; i >= 0; i--) {
             if (scopes[i].find(name.lexeme) != scopes[i].end()) {
+                int depth = (int)scopes.size() - 1 - i;
                 if (auto var = dynamic_cast<Variable*>(expr)) {
-                    var->depth = scopes.size() - 1 - i;
+                    var->depth = depth;
                 } else if (auto assign = dynamic_cast<Assign*>(expr)) {
-                    assign->depth = scopes.size() - 1 - i;
-                } else if (auto thisExpr = dynamic_cast<ThisExpr*>(expr)) {
-                    thisExpr->depth = scopes.size() - 1 - i;
+                    assign->depth = depth;
+                } else if (auto thisExpr = dynamic_cast<This*>(expr)) {
+                    thisExpr->depth = depth;
+                } else if (auto superExpr = dynamic_cast<Super*>(expr)) {
+                    superExpr->depth = depth;
                 }
                 return;
             }
@@ -1361,23 +1448,37 @@ public:
             endScope();
         } else if (auto classStmt = dynamic_cast<ClassStmt*>(stmt)) { 
             ClassType enclosingClass = currentClass;
-            currentClass = CLASS_INTERNAL;
+            currentClass = CLASS_CLASS;
 
             declare(classStmt->name);
             define(classStmt->name);
+
+            if (classStmt->superclass != nullptr) {
+                if (classStmt->name.lexeme == classStmt->superclass->name.lexeme) {
+                    error(classStmt->superclass->name, "A class can't inherit from itself.");
+                }
+                currentClass = CLASS_SUBCLASS;
+                resolve(classStmt->superclass.get());
+
+                beginScope();
+                scopes.back()["super"] = true;
+            }
 
             beginScope();
             scopes.back()["this"] = true;
 
             for (const auto& method : classStmt->methods) {
-                FunctionType declarationType = METHOD;
+                FunctionType declType = METHOD;
                 if (method->name.lexeme == "init") {
-                    declarationType = INITIALIZER;
+                    declType = INITIALIZER;
                 }
-                resolveFunction(method.get(), declarationType);
+                resolveFunction(method.get(), declType);
             }
 
             endScope();
+
+            if (classStmt->superclass != nullptr) endScope();
+
             currentClass = enclosingClass;
         } else if (auto varStmt = dynamic_cast<VarStmt*>(stmt)) {
             declare(varStmt->name);
@@ -1427,12 +1528,6 @@ public:
         } else if (auto assign = dynamic_cast<Assign*>(expr)) {
             resolve(assign->value.get());
             resolveLocal(assign, assign->name);
-        } else if (auto thisExpr = dynamic_cast<ThisExpr*>(expr)) {
-            if (currentClass == CLASS_NONE) {
-                error(thisExpr->keyword, "Can't use 'this' outside of a class.");
-                return;
-            }
-            resolveLocal(thisExpr, thisExpr->keyword);
         } else if (auto binary = dynamic_cast<Binary*>(expr)) {
             resolve(binary->left.get());
             resolve(binary->right.get());
@@ -1446,6 +1541,19 @@ public:
         } else if (auto set = dynamic_cast<Set*>(expr)) {
             resolve(set->value.get());
             resolve(set->object.get());
+        } else if (auto thisExpr = dynamic_cast<This*>(expr)) {
+            if (currentClass == CLASS_NONE) {
+                error(thisExpr->keyword, "Can't use 'this' outside of a class.");
+            } else {
+                resolveLocal(thisExpr, thisExpr->keyword);
+            }
+        } else if (auto superExpr = dynamic_cast<Super*>(expr)) {
+            if (currentClass == CLASS_NONE) {
+                error(superExpr->keyword, "Can't use 'super' outside of a class.");
+            } else if (currentClass != CLASS_SUBCLASS) {
+                error(superExpr->keyword, "Can't use 'super' in a class with no superclass.");
+            }
+            resolveLocal(superExpr, superExpr->keyword);
         } else if (auto grouping = dynamic_cast<Grouping*>(expr)) {
             resolve(grouping->expression.get());
         } else if (auto logical = dynamic_cast<Logical*>(expr)) {
@@ -1453,8 +1561,8 @@ public:
             resolve(logical->right.get());
         } else if (auto unary = dynamic_cast<Unary*>(expr)) {
             resolve(unary->right.get());
-        } else if (auto literal = dynamic_cast<Literal*>(expr)) {
-            // Do nothing for Literal
+        } else if (dynamic_cast<Literal*>(expr)) {
+            // Nothing to resolve for a literal.
         }
     }
     
@@ -1529,6 +1637,7 @@ int main(int argc, char *argv[]) {
         if (resolver.hasError()) return 65;
 
         auto global_env = make_shared<Environment>();
+        
         global_env->define("clock", LoxValue(make_shared<ClockCallable>()));
         
         try {
