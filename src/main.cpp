@@ -237,20 +237,24 @@ public:
 
 class Environment;
 class LoxCallable;
+class LoxInstance; 
+class LoxClass;
 
 class LoxValue {
 public:
-    enum type { NIL, BOOL, NUMBER, STRING, CALLABLE } type;
+    enum type { NIL, BOOL, NUMBER, STRING, CALLABLE, INSTANCE } type;
     bool boolean_value = false;
     double number_value = 0.0;
     string string_value = "";
     shared_ptr<LoxCallable> callable = nullptr;
+    shared_ptr<LoxInstance> instance = nullptr;
 
     LoxValue() : type(NIL) {}
     LoxValue(bool b) : type(BOOL), boolean_value(b) {}
     LoxValue(double n) : type(NUMBER), number_value(n) {}
     LoxValue(string s) : type(STRING), string_value(s) {}
     LoxValue(shared_ptr<LoxCallable> c) : type(CALLABLE), callable(c) {}
+    LoxValue(shared_ptr<LoxInstance> i) : type(INSTANCE), instance(i) {}
 
     bool isTruthy() const {
         if (type == NIL) return false;
@@ -268,6 +272,7 @@ public:
             case NUMBER:   return number_value == other.number_value;
             case STRING:   return string_value == other.string_value;
             case CALLABLE: return callable == other.callable;
+            case INSTANCE: return instance == other.instance;
             default:       return false;
         }
     }
@@ -286,20 +291,6 @@ public:
     virtual LoxValue call(shared_ptr<Environment> env, const vector<LoxValue>& arguments) = 0;
     virtual string toString() const = 0;
 };
-
-string LoxValue::toString() const {
-    if (type == NIL) return "nil";
-    if (type == BOOL) return boolean_value ? "true" : "false";
-    if (type == STRING) return string_value;
-    if (type == NUMBER) {
-        string str = to_string(number_value);
-        str.erase(str.find_last_not_of('0') + 1, std::string::npos);
-        if (str.back() == '.') str.pop_back();
-        return str;
-    }
-    if (type == CALLABLE) return callable->toString();
-    return "unknown";
-}
 
 class Environment : public enable_shared_from_this<Environment> {
     unordered_map<string, LoxValue> values;
@@ -543,7 +534,7 @@ public:
             args.push_back(arg->evaluate(env));
         }
         
-        if (callee_val.type != LoxValue::CALLABLE) {
+        if (callee_val.type != LoxValue::CALLABLE && callee_val.type != LoxValue::INSTANCE) {
             throw RuntimeError(paren, "Can only call functions and classes.");
         }
         
@@ -568,7 +559,6 @@ public:
     void execute(shared_ptr<Environment> env) const override;
 };
 
-// --- NEW CLASS STATEMENT ---
 class ClassStmt : public Stmt {
 public:
     Token name;
@@ -626,25 +616,50 @@ public:
     }
 };
 
-// --- NEW CLASS RUNTIME REPRESENTATION ---
-class LoxClass : public LoxCallable {
+class LoxClass : public LoxCallable, public enable_shared_from_this<LoxClass> {
 public:
     string name;
     LoxClass(string name) : name(name) {}
 
     int arity() const override { return 0; } 
-    LoxValue call(shared_ptr<Environment> env, const vector<LoxValue>& arguments) override {
-        return LoxValue(); 
-    }
+    LoxValue call(shared_ptr<Environment> env, const vector<LoxValue>& arguments) override;
     string toString() const override { return name; }
 };
+
+class LoxInstance {
+private:
+    shared_ptr<LoxClass> klass;
+public:
+    LoxInstance(shared_ptr<LoxClass> klass) : klass(klass) {}
+    string toString() const {
+        return klass->name + " instance";
+    }
+};
+
+LoxValue LoxClass::call(shared_ptr<Environment> env, const vector<LoxValue>& arguments) {
+    return LoxValue(make_shared<LoxInstance>(shared_from_this()));
+}
+
+string LoxValue::toString() const {
+    if (type == NIL) return "nil";
+    if (type == BOOL) return boolean_value ? "true" : "false";
+    if (type == STRING) return string_value;
+    if (type == NUMBER) {
+        string str = to_string(number_value);
+        str.erase(str.find_last_not_of('0') + 1, std::string::npos);
+        if (str.back() == '.') str.pop_back();
+        return str;
+    }
+    if (type == CALLABLE) return callable->toString();
+    if (type == INSTANCE) return instance->toString();
+    return "unknown";
+}
 
 void FunctionStmt::execute(shared_ptr<Environment> env) const {
     shared_ptr<LoxFunction> function = make_shared<LoxFunction>(this, env);
     env->define(name.lexeme, LoxValue(function));
 }
 
-// --- NEW CLASS EXECUTION ---
 void ClassStmt::execute(shared_ptr<Environment> env) const {
     env->define(name.lexeme, LoxValue(make_shared<LoxClass>(name.lexeme)));
 }
@@ -1062,7 +1077,6 @@ public:
         return statements;
     }
 
-    // --- UPDATED DECLARATION TO INCLUDE CLASS ---
     unique_ptr<Stmt> declaration() {
         try {
             if (match(CLASS)) return classDeclaration();
@@ -1075,7 +1089,6 @@ public:
         }
     }
 
-    // --- NEW CLASS PARSER ---
     unique_ptr<Stmt> classDeclaration() {
         Token name = consume(IDENTIFIER, "Expect class name.");
         consume(LEFT_BRACE, "Expect '{' before class body.");
@@ -1090,7 +1103,6 @@ public:
         return make_unique<ClassStmt>(name, move(methods));
     }
     
-    // --- UPDATED RETURN TYPE FOR FUNCTION ---
     unique_ptr<FunctionStmt> function(string kind) {
         Token name = consume(IDENTIFIER, "Expect " + kind + " name.");
         consume(LEFT_PAREN, "Expect '(' after " + kind + " name.");
@@ -1210,7 +1222,6 @@ public:
             resolve(block->statements);
             endScope();
         } else if (auto classStmt = dynamic_cast<ClassStmt*>(stmt)) { 
-            // --- NEW RESOLVER RULE FOR CLASS ---
             declare(classStmt->name);
             define(classStmt->name);
         } else if (auto varStmt = dynamic_cast<VarStmt*>(stmt)) {
