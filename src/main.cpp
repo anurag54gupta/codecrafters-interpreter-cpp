@@ -404,6 +404,50 @@ public:
     }
 };
 
+class Get : public Expr {
+public:
+    unique_ptr<Expr> object;
+    Token name;
+
+    Get(unique_ptr<Expr> object, Token name) : object(move(object)), name(name) {}
+    
+    string print() const override { 
+        return "(get " + object->print() + " " + name.lexeme + ")"; 
+    }
+    
+    LoxValue evaluate(shared_ptr<Environment> env) const override {
+        LoxValue obj = object->evaluate(env);
+        if (obj.type == LoxValue::INSTANCE) {
+            return obj.instance->get(name);
+        }
+        throw RuntimeError(name, "Only instances have properties.");
+    }
+};
+
+class Set : public Expr {
+public:
+    unique_ptr<Expr> object;
+    Token name;
+    unique_ptr<Expr> value;
+
+    Set(unique_ptr<Expr> object, Token name, unique_ptr<Expr> value) 
+        : object(move(object)), name(name), value(move(value)) {}
+    
+    string print() const override { 
+        return "(set " + object->print() + " " + name.lexeme + " " + value->print() + ")"; 
+    }
+    
+    LoxValue evaluate(shared_ptr<Environment> env) const override {
+        LoxValue obj = object->evaluate(env);
+        if (obj.type != LoxValue::INSTANCE) {
+            throw RuntimeError(name, "Only instances have fields.");
+        }
+        LoxValue val = value->evaluate(env);
+        obj.instance->set(name, val);
+        return val;
+    }
+};
+
 class Literal : public Expr {
 public:
     LoxValue value;
@@ -629,8 +673,18 @@ public:
 class LoxInstance {
 private:
     shared_ptr<LoxClass> klass;
+    unordered_map<string, LoxValue> fields;
 public:
     LoxInstance(shared_ptr<LoxClass> klass) : klass(klass) {}
+    LoxValue get(const Token& name) {
+        if (fields.find(name.lexeme) != fields.end()) {
+            return fields[name.lexeme];
+        }
+        throw RuntimeError(name, "Undefined property '" + name.lexeme + "'.");
+    }
+    void set(const Token& name, LoxValue value) {
+        fields[name.lexeme] = value;
+    }
     string toString() const {
         return klass->name + " instance";
     }
@@ -932,11 +986,17 @@ private:
         if (match(EQUAL)) {
             Token equals = previous();
             unique_ptr<Expr> value = assignment(); 
-            Variable* varExpr = dynamic_cast<Variable*>(expr.get());
-            if (varExpr) {
+            
+            if (auto varExpr = dynamic_cast<Variable*>(expr.get())) {
                 Token name = varExpr->name;
                 return make_unique<Assign>(name, move(value));
+            } else if (auto getExpr = dynamic_cast<Get*>(expr.get())) { // NEW: Handle property setting
+                // We extract the 'object' out of the parsed Get node
+                unique_ptr<Expr> object = std::move(getExpr->object);
+                Token name = getExpr->name;
+                return make_unique<Set>(move(object), name, move(value));
             }
+            
             has_error = true;
             std::cerr << "[line " << equals.line << "] Error at '=': Invalid assignment target." << std::endl;
         }
@@ -1017,7 +1077,12 @@ private:
         while (true) {
             if (match(LEFT_PAREN)) {
                 expr = finishCall(move(expr));
-            } else {
+            } 
+            else if (match(DOT)){
+                Token name = consume(IDENTIFIER, "Expect property name after '.'.");
+                expr = make_unique<Get>(move(expr), name);
+            }
+            else {
                 break;
             }
         }
@@ -1277,6 +1342,11 @@ public:
             for (const auto& arg : call->arguments) {
                 resolve(arg.get());
             }
+        } else if (auto get = dynamic_cast<Get*>(expr)) { // NEW
+            resolve(get->object.get());
+        } else if (auto set = dynamic_cast<Set*>(expr)) { // NEW
+            resolve(set->value.get());
+            resolve(set->object.get());
         } else if (auto grouping = dynamic_cast<Grouping*>(expr)) {
             resolve(grouping->expression.get());
         } else if (auto logical = dynamic_cast<Logical*>(expr)) {
